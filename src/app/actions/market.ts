@@ -17,9 +17,10 @@ export async function getMarketProduk(): Promise<{
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("market_produk")
-      .select("*")
+      .select("id, nama, nama_produk, deskripsi, kategori, harga, stok, gambar_url, is_active, berat_gram, created_at, updated_at")
       .eq("is_active", true)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(100);
 
     if (error) {
       console.warn("Query market_produk error:", error.message);
@@ -73,7 +74,7 @@ export async function getProdukDetail(productId: string): Promise<{
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("market_produk")
-      .select("*")
+      .select("id, nama, nama_produk, deskripsi, kategori, harga, stok, gambar_url, is_active, berat_gram, created_at, updated_at")
       .eq("id", productId)
       .maybeSingle();
 
@@ -85,13 +86,14 @@ export async function getProdukDetail(productId: string): Promise<{
       };
     }
 
+    const rawData = data as Record<string, any>;
     const mapped = {
-      ...data,
-      nama: data.nama || data.nama_produk || "Produk",
-      deskripsi: data.deskripsi || data.deskripsi_produk || "",
-      kategori: data.kategori || data.kategori_produk || "Umum",
-      gambar_url: data.gambar_url || data.foto_url || "",
-      is_active: data.is_active !== undefined ? data.is_active : true,
+      ...rawData,
+      nama: rawData.nama || rawData.nama_produk || "Produk",
+      deskripsi: rawData.deskripsi || rawData.deskripsi_produk || "",
+      kategori: rawData.kategori || rawData.kategori_produk || "Umum",
+      gambar_url: rawData.gambar_url || rawData.foto_url || "",
+      is_active: rawData.is_active !== undefined ? rawData.is_active : true,
     };
 
     return {
@@ -165,7 +167,7 @@ export async function createPesanan(formData: FormData): Promise<{
     // Ambil detail produk dari database untuk kalkulasi harga & verifikasi stok
     const { data: dbProduk, error: fetchProdukError } = await supabase
       .from("market_produk")
-      .select("*")
+      .select("id, harga, stok")
       .eq("id", produkId)
       .single();
 
@@ -269,12 +271,29 @@ export async function getPesananUser(): Promise<{
     const { data, error } = await supabase
       .from("market_pesanan")
       .select(`
-        *,
-        produk:market_produk(*),
+        id,
+        user_id,
+        produk_id,
+        jumlah,
+        total_harga,
+        status_pembayaran,
+        metode_pembayaran,
+        nama_penerima,
+        nomor_hp,
+        alamat_lengkap,
+        kecamatan,
+        kelurahan,
+        catatan,
+        nomor_resi,
+        bukti_bayar_url,
+        created_at,
+        updated_at,
+        produk:market_produk(id, nama, nama_produk, deskripsi, kategori, harga, stok, gambar_url, is_active),
         profiles(id, nama_lengkap, email, nomor_hp)
       `)
       .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(100);
 
     if (error) {
       console.warn("Query pesanan user error:", error.message);
@@ -287,7 +306,7 @@ export async function getPesananUser(): Promise<{
 
     return {
       success: true,
-      data: (data || []) as MarketPesanan[],
+      data: (data || []) as unknown as MarketPesanan[],
     };
   } catch (err: any) {
     return {

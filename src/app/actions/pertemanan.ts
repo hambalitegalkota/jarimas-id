@@ -2096,6 +2096,7 @@ export async function getUnreadMessagesSummary(
   totalUnreadDirect: number;
   totalUnreadGroup: number;
   groupUnreadCounts: Record<string, number>;
+  memberGroupIds?: string[];
   currentUserId?: string | null;
   unreadList: IncomingMessageNotificationItem[];
 }> {
@@ -2344,6 +2345,7 @@ export async function getUnreadMessagesSummary(
       totalUnreadDirect: directUnreadCount,
       totalUnreadGroup,
       groupUnreadCounts,
+      memberGroupIds: relevantGroupIds,
       currentUserId,
       unreadList,
     };

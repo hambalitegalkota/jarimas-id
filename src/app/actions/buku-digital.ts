@@ -87,8 +87,9 @@ export async function getBukuDigitalList(): Promise<{
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("buku_digital")
-      .select("*")
-      .order("created_at", { ascending: false });
+      .select("id, judul, kategori, url_sampul, sinopsis, url_baca, created_at, updated_at")
+      .order("created_at", { ascending: false })
+      .limit(200);
 
     if (error) {
       console.warn("Info query buku_digital (menggunakan fallback):", error.message);
@@ -163,7 +164,7 @@ export async function createBukuDigital(formData: BukuDigitalFormData): Promise<
         sinopsis: formData.sinopsis?.trim() || null,
         url_baca: formData.url_baca?.trim() || null,
       })
-      .select()
+      .select("id, judul, kategori, url_sampul, sinopsis, url_baca, created_at, updated_at")
       .single();
 
     if (error) {

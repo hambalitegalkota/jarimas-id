@@ -132,7 +132,14 @@ export async function getKabarFeed(
           tipe_reaksi
         ),
         komentar_kabar (
-          *,
+          id,
+          kabar_id,
+          user_id,
+          parent_id,
+          konten,
+          komentar,
+          visibilitas,
+          created_at,
           profiles (
             id,
             nama_lengkap

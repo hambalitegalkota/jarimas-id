@@ -200,20 +200,28 @@ export default async function HomePage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  let profile = null;
+  let profile: {
+    id: string;
+    nama_lengkap: string | null;
+    email: string | null;
+    is_super_admin: boolean | null;
+    is_admin_pusat: boolean | null;
+  } | null = null;
   if (user) {
     const { data } = await supabase
       .from("profiles")
-      .select("*")
+      .select("id, nama_lengkap, email, is_super_admin, is_admin_pusat")
       .eq("id", user.id)
-      .single();
+      .maybeSingle();
     profile = data;
   }
 
   const isSuperAdmin = checkIsSuperAdmin({
-    ...profile,
-    email: profile?.email || user?.email,
     id: user?.id,
+    email: profile?.email || user?.email,
+    nama_lengkap: profile?.nama_lengkap,
+    is_super_admin: Boolean(profile?.is_super_admin),
+    is_admin_pusat: Boolean(profile?.is_admin_pusat),
   });
 
   // 2. Ambil data produk, kabar terbaru, dan rekapitulasi secara paralel
@@ -253,9 +261,11 @@ export default async function HomePage() {
 
   const topKabarItems = topKabarItem ? [topKabarItem] : [];
 
-  // Informasi domisili pengguna aktif jika terdaftar
-  const userLocationLabel = profile?.kelurahan
-    ? `Kel. ${profile.kelurahan}${profile.kecamatan ? `, ${profile.kecamatan}` : ""}`
+  // Informasi domisili pengguna aktif jika terdaftar pada metadata user
+  const userMetaKelurahan = (user?.user_metadata as Record<string, any> | undefined)?.kelurahan;
+  const userMetaKecamatan = (user?.user_metadata as Record<string, any> | undefined)?.kecamatan;
+  const userLocationLabel = userMetaKelurahan
+    ? `Kel. ${userMetaKelurahan}${userMetaKecamatan ? `, ${userMetaKecamatan}` : ""}`
     : "Kota Tegal";
 
   // Pisahkan fitur menjadi 2 baris rata kiri-kanan secara otomatis

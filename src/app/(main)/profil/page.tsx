@@ -83,10 +83,10 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     redirect("/login");
   }
 
-  // 2. Ambil data profil pengguna dari tabel `profiles`
+  // 2. Ambil data profil pengguna dari tabel `profiles` (hanya kolom yang diperlukan)
   const { data: profile } = await supabase
     .from("profiles")
-    .select("*")
+    .select("id, nama_lengkap, email, nomor_hp, avatar_url, is_super_admin, is_admin_pusat, username, bio, is_profil_publik")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -179,34 +179,12 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     }
   }
 
-  // Pembersihan otomatis akun dummy Test Cleanup jika masih tersisa di DB
-  if (isSuperAdmin || isAdminPusatUser) {
-    try {
-      await adminClient
-        .from("profiles")
-        .delete()
-        .or("id.eq.66cb035a-5a95-469a-8df0-381b428cac7d,email.eq.test_cleanup_bot_123@example.com");
-    } catch {}
-  }
-
-  // Pembersihan otomatis anomali keterkaitan RA Permata Hati Kejambon pada profil Jarimas Indonesia
+  // Identifikasi akun Jarimas Indonesia agar keterkaitan RA Permata Hati Kejambon tidak tampil di UI profil
   const isJarimasIndonesiaUser =
     isAdminPusatUser ||
     user.id === "1e729af1-f5b8-4a4d-983a-13a0253c6838" ||
     (userEmail || "").toLowerCase().includes("jarimas.id") ||
     namaLengkap.toLowerCase().includes("jarimas");
-
-  if (isJarimasIndonesiaUser) {
-    try {
-      await supabase
-        .from("anggota_komunitas")
-        .delete()
-        .eq("user_id", user.id)
-        .eq("komunitas_id", "37270cc5-beae-446d-8317-4db53bcc295b");
-    } catch (cleanPermataErr) {
-      console.warn("Gagal membersihkan keanggotaan RA Permata Hati:", cleanPermataErr);
-    }
-  }
 
   // 3. Ambil data komunitas user dan komunitas buatan admin
   const [userJoinedResult, createdKomunitasResult] = await Promise.all([

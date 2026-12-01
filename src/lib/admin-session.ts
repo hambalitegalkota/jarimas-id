@@ -59,7 +59,11 @@ export const getAdminPortalContext = cache(async (): Promise<AdminPortalContext>
 
   const [{ data: profile }, { data: joinedRows }, { data: createdKomRows }] =
     await Promise.all([
-      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("id, nama_lengkap, email, is_super_admin, is_admin_pusat")
+        .eq("id", user.id)
+        .maybeSingle(),
       supabase
         .from("anggota_komunitas")
         .select("id, komunitas_id, peran, peran_diajukan, status, created_at")

@@ -184,7 +184,7 @@ export async function createLaporanKaderSpmAction(
         status: rowPayload.status,
         updated_at: rowPayload.updated_at,
       })
-      .select("*")
+      .select("id, komunitas_id, user_id, posyandu_nama, kelurahan, kecamatan, kota, bidang, bulan, tahun, tanggal_laporan, nama_kader, nomor_hp_kader, jenis_kegiatan, narasi_pendataan, narasi_verifikasi_validasi, narasi_penyuluhan_edukasi, narasi_penyaluran_aspirasi, status, catatan_admin, created_at, updated_at")
       .maybeSingle();
 
     if (insertErr) {

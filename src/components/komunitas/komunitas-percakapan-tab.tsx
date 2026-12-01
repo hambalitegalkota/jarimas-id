@@ -338,7 +338,7 @@ export function KomunitasPercakapanTab({
       console.warn("Realtime group chat not available:", realtimeErr);
     }
 
-    // 2. Fallback polling berkala saat tab aktif (30 detik)
+    // 2. Fallback polling berkala saat tab aktif (120 detik)
     const interval = setInterval(async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
@@ -355,7 +355,7 @@ export function KomunitasPercakapanTab({
       } catch {
         // Abaikan
       }
-    }, 30000);
+    }, 120000);
 
     return () => {
       isMounted = false;

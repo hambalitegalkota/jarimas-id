@@ -151,6 +151,8 @@ export function GlobalMessageNotificationProvider({
   const activeGroupRoomRef = useRef<GrupChatRoom | null>(null);
   const isGroupChatOpenRef = useRef<boolean>(false);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const memberGroupIdsRef = useRef<Set<string>>(new Set());
+  const hasLoadedMemberGroupsRef = useRef<boolean>(false);
 
   activeChatTargetRef.current = activeChatTarget;
   isChatDrawerOpenRef.current = isChatDrawerOpen;
@@ -188,9 +190,15 @@ export function GlobalMessageNotificationProvider({
         setTotalUnreadGroup(res.totalUnreadGroup || 0);
         setGroupUnreadCounts(res.groupUnreadCounts || {});
         setUnreadList(res.unreadList || []);
+        if (Array.isArray(res.memberGroupIds)) {
+          memberGroupIdsRef.current = new Set(res.memberGroupIds);
+          hasLoadedMemberGroupsRef.current = true;
+        }
         if (res.currentUserId) {
           setCurrentUserId(res.currentUserId);
         } else if (res.currentUserId === null) {
+          memberGroupIdsRef.current = new Set();
+          hasLoadedMemberGroupsRef.current = false;
           setCurrentUserId(null);
         }
         if (res.totalUnread === 0) {
@@ -316,6 +324,14 @@ export function GlobalMessageNotificationProvider({
     async (newMsg: PesanGrup) => {
       // Ignore if sent by self
       if (newMsg.user_id === currentUserId) return;
+
+      // Hindari pemanggilan Server Action jika user bukan anggota komunitas grup terkait
+      if (
+        hasLoadedMemberGroupsRef.current &&
+        !memberGroupIdsRef.current.has(newMsg.komunitas_id)
+      ) {
+        return;
+      }
 
       // If user is currently looking at this specific group modal, don't show floating banner
       if (
@@ -632,7 +648,7 @@ export function GlobalMessageNotificationProvider({
           const lookupIds = Array.from(new Set([roomOrId, validId].filter(Boolean)));
           const { data: dbKom } = await supabase
             .from("komunitas")
-            .select("*")
+            .select("id, nama, jenis, deskripsi, logo_url, kecamatan, kelurahan, rw, rt, created_by")
             .in("id", lookupIds)
             .maybeSingle();
 

@@ -185,7 +185,7 @@ export async function getPendingApprovals(): Promise<{
     const { supabase, isSuperAdmin, isAdminPusat, isAdminKota, isSuperOrAdminPusat, userAdminKomunitas } =
       await getAuthenticatedUserContext();
 
-    // 1. Ambil data permohonan dengan status pending ATAU memiliki peran_diajukan
+    // 1. Ambil data permohonan dengan status pending ATAU memiliki peran_diajukan (dibatasi agar hemat Egress)
     const [resPending, resPeranDiajukan] = await Promise.all([
       supabase
         .from("anggota_komunitas")
@@ -193,7 +193,8 @@ export async function getPendingApprovals(): Promise<{
           "id, user_id, komunitas_id, peran, peran_diajukan, status, created_at, berdomisili, kk_terdaftar"
         )
         .eq("status", "pending")
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(500),
       supabase
         .from("anggota_komunitas")
         .select(
@@ -201,7 +202,8 @@ export async function getPendingApprovals(): Promise<{
         )
         .not("peran_diajukan", "is", null)
         .neq("peran_diajukan", "")
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(500),
     ]);
 
     const combinedMap = new Map<string, any>();
@@ -1846,7 +1848,7 @@ export async function assignUserToKomunitasAction({
           updated_at: new Date().toISOString(),
         })
         .eq("id", existingMember.id)
-        .select()
+        .select("id, user_id, komunitas_id, peran, peran_diajukan, status, approved_by, created_at, updated_at")
         .single();
 
       if (updErr) throw updErr;
@@ -1862,7 +1864,7 @@ export async function assignUserToKomunitasAction({
           approved_by: currentUserId,
           created_at: new Date().toISOString(),
         })
-        .select()
+        .select("id, user_id, komunitas_id, peran, peran_diajukan, status, approved_by, created_at, updated_at")
         .single();
 
       if (insErr) throw insErr;

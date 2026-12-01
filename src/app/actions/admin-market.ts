@@ -107,14 +107,14 @@ export async function upsertProduk(formData: FormData): Promise<{
       result = await supabase
         .from("market_produk")
         .upsert(payload)
-        .select()
+        .select("id, nama, nama_produk, deskripsi, kategori, harga, stok, gambar_url, is_active, berat_gram, created_at, updated_at")
         .single();
     } else {
       payload.created_at = new Date().toISOString();
       result = await supabase
         .from("market_produk")
         .insert(payload)
-        .select()
+        .select("id, nama, nama_produk, deskripsi, kategori, harga, stok, gambar_url, is_active, berat_gram, created_at, updated_at")
         .single();
     }
 
@@ -193,11 +193,28 @@ export async function getSemuaPesanan(): Promise<{
     const { data, error } = await supabase
       .from("market_pesanan")
       .select(`
-        *,
-        produk:market_produk(*),
+        id,
+        user_id,
+        produk_id,
+        jumlah,
+        total_harga,
+        status_pembayaran,
+        metode_pembayaran,
+        nama_penerima,
+        nomor_hp,
+        alamat_lengkap,
+        kecamatan,
+        kelurahan,
+        catatan,
+        nomor_resi,
+        bukti_bayar_url,
+        created_at,
+        updated_at,
+        produk:market_produk(id, nama, nama_produk, kategori, harga, stok, gambar_url),
         profiles(id, nama_lengkap, email, nomor_hp)
       `)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
 
     if (error) {
       return {
@@ -209,7 +226,7 @@ export async function getSemuaPesanan(): Promise<{
 
     return {
       success: true,
-      data: (data || []) as MarketPesanan[],
+      data: (data || []) as unknown as MarketPesanan[],
     };
   } catch (err: any) {
     return {

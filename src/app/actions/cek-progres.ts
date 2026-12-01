@@ -134,7 +134,7 @@ export async function getCekProgresPaudAction(filters?: {
           .maybeSingle(),
         supabase
           .from("anggota_komunitas")
-          .select("id, komunitas_id, peran, status, komunitas(*)")
+          .select("id, komunitas_id, peran, status, komunitas(id, nama, jenis, kecamatan, kelurahan, rw, rt)")
           .eq("user_id", user.id)
           .eq("status", "approved"),
       ]);
@@ -172,7 +172,7 @@ export async function getCekProgresPaudAction(filters?: {
     let kegiatan = DEFAULT_KEGIATAN_PAUD;
     const { data: dbKegiatan } = await supabase
       .from("kegiatan_administratif")
-      .select("*")
+      .select("id, kode, judul, deskripsi, target_entitas, tanggal_mulai, tanggal_selesai, status, created_at, updated_at")
       .eq("kode", "update_data_anak_paud")
       .maybeSingle();
 

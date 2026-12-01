@@ -179,7 +179,7 @@ export function GroupChatModal({
       console.warn("Realtime group chat not available:", realtimeErr);
     }
 
-    // 2. Polling cadangan (30 detik, andalkan Supabase Realtime)
+    // 2. Polling cadangan (120 detik, andalkan Supabase Realtime)
     const interval = setInterval(async () => {
       if (!room || (typeof document !== "undefined" && document.hidden)) return;
       try {
@@ -196,7 +196,7 @@ export function GroupChatModal({
       } catch {
         // Ignored
       }
-    }, 30000);
+    }, 120000);
 
     return () => {
       isMounted = false;

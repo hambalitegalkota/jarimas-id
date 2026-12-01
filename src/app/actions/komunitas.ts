@@ -1782,7 +1782,7 @@ export async function getUserJoinedKomunitas(): Promise<{
     // Ambil data detail komunitas terkait
     const { data: dbKomunitas, error: komError } = await supabase
       .from("komunitas")
-      .select("*")
+      .select("id, nama, nama_komunitas, jenis, jenis_komunitas, kecamatan, kelurahan, rw, rt, lokasi, deskripsi, logo_url, kontak, jadwal, created_at")
       .in("id", komunitasIds);
 
     if (komError || !dbKomunitas) {
@@ -1975,7 +1975,7 @@ export async function getKomunitasDetail(komunitasId: string): Promise<{
     // Ambil data komunitas dari database
     const { data: komunitasFromDb } = await supabase
       .from("komunitas")
-      .select("*")
+      .select("id, nama, nama_komunitas, jenis, jenis_komunitas, kecamatan, kelurahan, rw, rt, lokasi, cakupan_wilayah, deskripsi, logo_url, kontak, jadwal, created_by, created_at, updated_at")
       .eq("id", dbKomunitasId)
       .maybeSingle();
 
@@ -2939,7 +2939,8 @@ export async function getAnggotaKomunitas(komunitasId: string): Promise<{
       .from("anggota_komunitas")
       .select("id, user_id, komunitas_id, peran, peran_diajukan, berdomisili, kk_terdaftar, status, created_at")
       .eq("komunitas_id", dbKomunitasId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(1000);
 
     if (error) {
       console.warn("Query anggota_komunitas error:", error.message);
@@ -4023,7 +4024,7 @@ export async function joinKomunitasWargaWithSurvey({
           },
           { onConflict: "user_id,komunitas_id" }
         )
-        .select()
+        .select("id, user_id, komunitas_id, peran, peran_diajukan, status, berdomisili, kk_terdaftar, created_at, updated_at")
         .maybeSingle();
 
       revalidatePath(`/komunitas/${komunitasId}`);
@@ -4097,7 +4098,7 @@ export async function joinKomunitasWargaWithSurvey({
           },
           { onConflict: "user_id,komunitas_id" }
         )
-        .select()
+        .select("id, user_id, komunitas_id, peran, peran_diajukan, status, berdomisili, kk_terdaftar, created_at, updated_at")
         .maybeSingle();
 
       if (isTargetCommunity) {
@@ -5989,7 +5990,7 @@ export async function createKomunitasAdminAction(formData: FormData): Promise<{
     const { data: inserted, error: insertError } = await adminClient
       .from("komunitas")
       .insert(payload)
-      .select()
+      .select("id, nama, jenis, kecamatan, kelurahan, rw, rt, lokasi, deskripsi, kontak, jadwal, created_by, created_at, updated_at")
       .single();
 
     if (insertError) {
@@ -6082,7 +6083,7 @@ export async function updateKomunitasAdminAction(
       .from("komunitas")
       .update(updatePayload)
       .eq("id", komunitasId)
-      .select()
+      .select("id, nama, jenis, kecamatan, kelurahan, rw, rt, lokasi, deskripsi, kontak, jadwal, created_by, created_at, updated_at")
       .single();
 
     if (updateError) {
@@ -6699,7 +6700,7 @@ export async function updateKomunitasInformasiOperasional({
         if (approvedAdminMemberships.length > 0) {
           const { data: targetKom } = await supabase
             .from("komunitas")
-            .select("*")
+            .select("id, nama, jenis, kecamatan, kelurahan, rw, rt")
             .eq("id", dbKomunitasId)
             .maybeSingle();
 
@@ -6707,9 +6708,16 @@ export async function updateKomunitasInformasiOperasional({
           if (targetData) {
             const pageMeta = extractKomunitasMetadata(targetData);
 
-            const { data: allKomunitas } = await supabase
-              .from("komunitas")
-              .select("id, nama, jenis, kecamatan, kelurahan, rw, rt");
+            const adminKomIds = Array.from(
+              new Set(approvedAdminMemberships.map((m) => m.komunitas_id).filter(Boolean))
+            );
+            const { data: allKomunitas } =
+              adminKomIds.length > 0
+                ? await supabase
+                    .from("komunitas")
+                    .select("id, nama, jenis, kecamatan, kelurahan, rw, rt")
+                    .in("id", adminKomIds)
+                : { data: [] };
 
             const komMap = new Map((allKomunitas || []).map((k) => [k.id, k]));
 

@@ -203,7 +203,7 @@ export function ChatDrawerModal({
       console.warn("Realtime not available, falling back to polling:", realtimeErr);
     }
 
-    // 2. Polling cadangan (60 detik, andalkan Realtime filter)
+    // 2. Polling cadangan (120 detik, andalkan Realtime filter)
     const interval = setInterval(async () => {
       if (!targetUser || (typeof document !== "undefined" && document.hidden)) return;
       try {
@@ -220,7 +220,7 @@ export function ChatDrawerModal({
       } catch {
         // Abaikan
       }
-    }, 30000);
+    }, 120000);
 
     return () => {
       isMounted = false;

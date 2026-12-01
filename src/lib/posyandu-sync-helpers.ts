@@ -357,7 +357,7 @@ export async function syncPosyanduMemberToWargaAndBerjenjang({
   let posData = findOrGenerateKomunitasSeed(posyanduId);
   const { data: dbKomRow } = await writeClient
     .from("komunitas")
-    .select("*")
+    .select("id, nama, jenis, kecamatan, kelurahan, rw, rt, lokasi, cakupan_wilayah, deskripsi, kontak, jadwal")
     .eq("id", dbPosId)
     .maybeSingle();
 
