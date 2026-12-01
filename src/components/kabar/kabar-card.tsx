@@ -27,6 +27,8 @@ import {
 import type { KabarItem, KomentarKabar } from "@/types/database";
 import { cn, isAdminPusat, isSuperAdmin as checkIsSuperAdmin } from "@/lib/utils";
 import { LoginPromptModal } from "@/components/kabar/login-prompt-modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 
 interface KabarCardProps {
   kabar: KabarItem;
@@ -97,6 +99,12 @@ export function KabarCard({
   const [isPendingDelete, startDeleteTransition] = useTransition();
   const [isPendingDeleteComment, startDeleteCommentTransition] = useTransition();
   const [isPendingToggleComments, startToggleCommentsTransition] = useTransition();
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "delete_post" }
+    | { type: "delete_comment"; commentId: string }
+    | { type: "toggle_comments"; newDisabled: boolean }
+    | null
+  >(null);
 
   // Sinkronisasi data komentar, reaksi, dan status komentar ketika props kabar diperbarui
   useEffect(() => {
@@ -281,50 +289,93 @@ export function KabarCard({
   };
 
   const handleDeletePost = () => {
-    if (!confirm("Apakah Anda yakin ingin menghapus postingan kabar ini?")) {
-      return;
-    }
-
-    startDeleteTransition(async () => {
-      await deleteKabar(kabar.id);
-    });
+    setConfirmAction({ type: "delete_post" });
   };
 
   const handleDeleteComment = (commentId: string) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus komentar ini?")) {
-      return;
-    }
-
-    startDeleteCommentTransition(async () => {
-      const prevCommentsBackup = [...comments];
-      setComments((prev) =>
-        prev.filter((c) => c.id !== commentId && c.parent_id !== commentId)
-      );
-
-      const res = await deleteKomentarKabar(commentId, kabar.id);
-      if (!res.success) {
-        setComments(prevCommentsBackup);
-        alert(res.message);
-      }
-    });
+    setConfirmAction({ type: "delete_comment", commentId });
   };
 
   const handleToggleComments = () => {
-    const newDisabled = !commentsDisabled;
-    const confirmMsg = newDisabled
-      ? "Apakah Anda yakin ingin menonaktifkan komentar pada postingan ini? Pengguna lain tidak akan dapat mengirim komentar."
-      : "Apakah Anda ingin mengaktifkan kembali komentar pada postingan ini?";
+    setConfirmAction({ type: "toggle_comments", newDisabled: !commentsDisabled });
+  };
 
-    if (!confirm(confirmMsg)) return;
+  const executeConfirmedAction = () => {
+    if (!confirmAction) return;
 
-    startToggleCommentsTransition(async () => {
-      setCommentsDisabled(newDisabled);
-      const res = await toggleKomentarKabarStatus(kabar.id, newDisabled);
-      if (!res.success) {
-        setCommentsDisabled(!newDisabled);
-        alert(res.message);
-      }
-    });
+    if (confirmAction.type === "delete_post") {
+      startDeleteTransition(async () => {
+        const res = await deleteKabar(kabar.id);
+        setConfirmAction(null);
+        if (res?.success === false) {
+          toast.add({
+            title: "Gagal Menghapus Kabar",
+            description: res.message || "Gagal menghapus postingan kabar.",
+            type: "error",
+          });
+        } else {
+          toast.add({
+            title: "Kabar Dihapus",
+            description: "Postingan kabar berhasil dihapus.",
+            type: "success",
+          });
+        }
+      });
+      return;
+    }
+
+    if (confirmAction.type === "delete_comment") {
+      const { commentId } = confirmAction;
+      startDeleteCommentTransition(async () => {
+        const prevCommentsBackup = [...comments];
+        setComments((prev) =>
+          prev.filter((c) => c.id !== commentId && c.parent_id !== commentId)
+        );
+        setConfirmAction(null);
+
+        const res = await deleteKomentarKabar(commentId, kabar.id);
+        if (!res.success) {
+          setComments(prevCommentsBackup);
+          toast.add({
+            title: "Gagal Menghapus Komentar",
+            description: res.message,
+            type: "error",
+          });
+        } else {
+          toast.add({
+            title: "Komentar Dihapus",
+            description: "Komentar berhasil dihapus.",
+            type: "success",
+          });
+        }
+      });
+      return;
+    }
+
+    if (confirmAction.type === "toggle_comments") {
+      const { newDisabled } = confirmAction;
+      startToggleCommentsTransition(async () => {
+        setCommentsDisabled(newDisabled);
+        setConfirmAction(null);
+        const res = await toggleKomentarKabarStatus(kabar.id, newDisabled);
+        if (!res.success) {
+          setCommentsDisabled(!newDisabled);
+          toast.add({
+            title: "Gagal Mengubah Status Komentar",
+            description: res.message,
+            type: "error",
+          });
+        } else {
+          toast.add({
+            title: newDisabled ? "Komentar Dinonaktifkan" : "Komentar Diaktifkan",
+            description: newDisabled
+              ? "Pengguna lain tidak dapat mengirim komentar pada kabar ini."
+              : "Komentar pada kabar ini telah dibuka kembali.",
+            type: "info",
+          });
+        }
+      });
+    }
   };
 
   const renderCommentItem = (
@@ -805,6 +856,51 @@ export function KabarCard({
         onClose={() => setShowAuthModal(false)}
         title="Silakan Masuk ke Akun"
         description="Silahkan login untuk memberikan reaksi dan komentar pada Kabar Warga."
+      />
+
+      {/* Confirm Dialog untuk Postingan & Komentar */}
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title={
+          confirmAction?.type === "delete_post"
+            ? "Hapus Postingan Kabar?"
+            : confirmAction?.type === "delete_comment"
+            ? "Hapus Komentar?"
+            : confirmAction?.newDisabled
+            ? "Nonaktifkan Komentar?"
+            : "Aktifkan Komentar?"
+        }
+        description={
+          confirmAction?.type === "delete_post"
+            ? "Apakah Anda yakin ingin menghapus postingan kabar ini? Tindakan ini bersifat permanen."
+            : confirmAction?.type === "delete_comment"
+            ? "Apakah Anda yakin ingin menghapus komentar ini?"
+            : confirmAction?.newDisabled
+            ? "Apakah Anda yakin ingin menonaktifkan komentar pada postingan ini? Pengguna lain tidak akan dapat mengirim komentar."
+            : "Apakah Anda ingin mengaktifkan kembali komentar pada postingan ini?"
+        }
+        confirmLabel={
+          confirmAction?.type === "delete_post"
+            ? "Ya, Hapus Kabar"
+            : confirmAction?.type === "delete_comment"
+            ? "Ya, Hapus Komentar"
+            : confirmAction?.newDisabled
+            ? "Ya, Nonaktifkan"
+            : "Ya, Aktifkan"
+        }
+        variant={
+          confirmAction?.type === "delete_post" ||
+          confirmAction?.type === "delete_comment"
+            ? "destructive"
+            : "warning"
+        }
+        isLoading={
+          isPendingDelete || isPendingDeleteComment || isPendingToggleComments
+        }
+        onConfirm={executeConfirmedAction}
       />
     </article>
   );

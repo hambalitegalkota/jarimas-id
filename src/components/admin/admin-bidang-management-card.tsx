@@ -27,6 +27,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { getAdminBidangListAction } from "@/app/actions/admin-bidang";
 import { DAFTAR_BIDANG_SPM_CONFIG } from "@/lib/constants/admin-bidang";
 import { formatWhatsAppUrl, cn } from "@/lib/utils";
@@ -114,6 +115,7 @@ export function AdminBidangManagementCard({
   const [selectedTargetUser, setSelectedTargetUser] = useState<RegisteredUserItem | null>(null);
   const [selectedBidangSet, setSelectedBidangSet] = useState<Set<BidangSpmId>>(new Set());
   const [isProcessing, setIsProcessing] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<UserAdminBidangSummary | null>(null);
 
   const [toastMessage, setToastMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
@@ -283,14 +285,13 @@ export function AdminBidangManagementCard({
     setActiveTab("angkat");
   };
 
-  const handleRevokeAllFromList = async (item: UserAdminBidangSummary) => {
-    if (
-      !window.confirm(
-        `Cabut seluruh peran Admin Bidang dari ${item.userName}? Pengguna ini tidak lagi memiliki hak pengawasan data lintas bidang.`
-      )
-    ) {
-      return;
-    }
+  const handleRevokeAllFromList = (item: UserAdminBidangSummary) => {
+    setRevokeTarget(item);
+  };
+
+  const executeRevokeAllFromList = async () => {
+    if (!revokeTarget) return;
+    const item = revokeTarget;
 
     setIsProcessing(true);
     try {
@@ -307,6 +308,7 @@ export function AdminBidangManagementCard({
       if (res.success) {
         setToastMessage({ text: res.message });
         setAdminBidangList((prev) => prev.filter((a) => a.userId !== item.userId));
+        setRevokeTarget(null);
       } else {
         setToastMessage({ text: res.message || "Gagal mencabut wewenang.", isError: true });
       }
@@ -949,6 +951,23 @@ export function AdminBidangManagementCard({
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRevokeTarget(null);
+        }}
+        title="Cabut Peran Admin Bidang?"
+        description={
+          revokeTarget
+            ? `Cabut seluruh peran Admin Bidang dari ${revokeTarget.userName}? Pengguna ini tidak lagi memiliki hak pengawasan data lintas bidang.`
+            : ""
+        }
+        confirmLabel="Ya, Cabut Wewenang"
+        variant="destructive"
+        isLoading={isProcessing}
+        onConfirm={executeRevokeAllFromList}
+      />
     </div>
   );
 }

@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { updateUserProfile, type ProfilActionState } from "@/app/actions/profil";
+import { toast } from "@/components/ui/toast";
 import type { Profile } from "@/types/database";
 
 function InstagramIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -195,7 +196,13 @@ export function EditProfilDialog({ profile }: EditProfilDialogProps) {
       setRemoveAvatar(false);
       setCompressionInfo(`Foto terkompresi otomatis (~${result.sizeKb > 0 ? result.sizeKb : 35} KB, WebP 400x400)`);
     } catch (err: any) {
-      alert("Gagal memproses gambar: " + (err?.message || "Format tidak didukung"));
+      const errMsg = "Gagal memproses gambar: " + (err?.message || "Format tidak didukung");
+      setCompressionInfo(errMsg);
+      toast.add({
+        title: "Gagal Memproses Foto",
+        description: err?.message || "Format gambar tidak didukung.",
+        type: "error",
+      });
     } finally {
       setIsCompressing(false);
       if (fileInputRef.current) {

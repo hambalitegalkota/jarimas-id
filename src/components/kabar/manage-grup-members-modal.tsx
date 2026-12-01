@@ -29,6 +29,8 @@ import {
   RegisteredUserItem,
 } from "@/types/database";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import { toValidUUID, isSuperAdmin, isAdminPusat } from "@/lib/utils";
 
 interface ManageGrupMembersModalProps {
@@ -62,6 +64,12 @@ export function ManageGrupMembersModal({
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [searchMemberQuery, setSearchMemberQuery] = useState("");
+  const [confirmState, setConfirmState] = useState<
+    | { type: "remove_member"; targetUserId: string; targetName: string }
+    | { type: "delete_group" }
+    | null
+  >(null);
+  const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
   // Sync initialTab when modal opens or initialTab changes
   useEffect(() => {
@@ -252,64 +260,79 @@ export function ManageGrupMembersModal({
     }
   };
 
-  const handleRemoveMember = async (targetUserId: string, targetName: string) => {
+  const handleRemoveMember = (targetUserId: string, targetName: string) => {
     if (!room) return;
-    const confirm = window.confirm(
-      `Apakah Anda yakin ingin mengeluarkan "${targetName}" dari grup kegiatan ini?`
-    );
-    if (!confirm) return;
-
-    try {
-      const res = await removeMemberFromGrupKegiatan({
-        komunitasId: room.id,
-        targetUserId,
-      });
-
-      if (res.success) {
-        setMembers((prev) => prev.filter((m) => m.user_id !== targetUserId));
-        setActionMessage({
-          type: "success",
-          text: `"${targetName}" berhasil dikeluarkan dari grup.`,
-        });
-        if (onMembersUpdated) onMembersUpdated();
-      } else {
-        setActionMessage({
-          type: "error",
-          text: res.message || "Gagal mengeluarkan anggota.",
-        });
-      }
-    } catch (err: any) {
-      setActionMessage({
-        type: "error",
-        text: err?.message || "Terjadi kesalahan.",
-      });
-    }
+    setConfirmState({ type: "remove_member", targetUserId, targetName });
   };
 
-  const handleDeleteGroup = async () => {
+  const handleDeleteGroup = () => {
     if (!room) return;
-    const confirm = window.confirm(
-      `Apakah Anda yakin ingin menghapus grup kegiatan "${room.nama}"? Seluruh riwayat obrolan dan keanggotaan dalam grup ini akan dihapus secara permanen.`
-    );
-    if (!confirm) return;
+    setConfirmState({ type: "delete_group" });
+  };
 
-    try {
-      const res = await deleteGrupKegiatan(room.id);
-      if (res.success) {
-        alert(res.message || "Grup kegiatan berhasil dihapus.");
-        onClose();
-        if (onMembersUpdated) onMembersUpdated();
-      } else {
+  const executeConfirmedAction = async () => {
+    if (!room || !confirmState) return;
+    setIsConfirmLoading(true);
+
+    if (confirmState.type === "remove_member") {
+      const { targetUserId, targetName } = confirmState;
+      try {
+        const res = await removeMemberFromGrupKegiatan({
+          komunitasId: room.id,
+          targetUserId,
+        });
+
+        if (res.success) {
+          setMembers((prev) => prev.filter((m) => m.user_id !== targetUserId));
+          setActionMessage({
+            type: "success",
+            text: `"${targetName}" berhasil dikeluarkan dari grup.`,
+          });
+          setConfirmState(null);
+          if (onMembersUpdated) onMembersUpdated();
+        } else {
+          setActionMessage({
+            type: "error",
+            text: res.message || "Gagal mengeluarkan anggota.",
+          });
+        }
+      } catch (err: any) {
         setActionMessage({
           type: "error",
-          text: res.message || "Gagal menghapus grup kegiatan.",
+          text: err?.message || "Terjadi kesalahan.",
         });
+      } finally {
+        setIsConfirmLoading(false);
       }
-    } catch (err: any) {
-      setActionMessage({
-        type: "error",
-        text: err?.message || "Terjadi kesalahan.",
-      });
+      return;
+    }
+
+    if (confirmState.type === "delete_group") {
+      try {
+        const res = await deleteGrupKegiatan(room.id);
+        if (res.success) {
+          setConfirmState(null);
+          toast.add({
+            title: "Grup Kegiatan Dihapus",
+            description: res.message || "Grup kegiatan berhasil dihapus.",
+            type: "success",
+          });
+          onClose();
+          if (onMembersUpdated) onMembersUpdated();
+        } else {
+          setActionMessage({
+            type: "error",
+            text: res.message || "Gagal menghapus grup kegiatan.",
+          });
+        }
+      } catch (err: any) {
+        setActionMessage({
+          type: "error",
+          text: err?.message || "Terjadi kesalahan.",
+        });
+      } finally {
+        setIsConfirmLoading(false);
+      }
     }
   };
 
@@ -747,6 +770,31 @@ export function ManageGrupMembersModal({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={
+          confirmState?.type === "remove_member"
+            ? "Keluarkan Anggota dari Grup?"
+            : "Hapus Grup Kegiatan?"
+        }
+        description={
+          confirmState?.type === "remove_member"
+            ? `Apakah Anda yakin ingin mengeluarkan "${confirmState.targetName}" dari grup kegiatan ini?`
+            : `Apakah Anda yakin ingin menghapus grup kegiatan "${room.nama}"? Seluruh riwayat obrolan dan keanggotaan dalam grup ini akan dihapus secara permanen.`
+        }
+        confirmLabel={
+          confirmState?.type === "remove_member"
+            ? "Ya, Keluarkan"
+            : "Ya, Hapus Grup"
+        }
+        variant="destructive"
+        isLoading={isConfirmLoading}
+        onConfirm={executeConfirmedAction}
+      />
     </div>
   );
 }

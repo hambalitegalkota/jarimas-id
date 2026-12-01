@@ -33,6 +33,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   isSuperAdmin,
   isAdminPusat,
@@ -163,6 +164,19 @@ export function SuperAdminWargaMonitoringTool({
     setUsersList(initialUsers);
   }, [initialUsers]);
   const [processingUserId, setProcessingUserId] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<
+    | {
+        type: "remove_komunitas";
+        userItem: RegisteredUserItem;
+        community: UserKomunitasAffiliation;
+      }
+    | {
+        type: "toggle_pusat";
+        userItem: RegisteredUserItem;
+        isCurrentlyAdminPusat: boolean;
+      }
+    | null
+  >(null);
   const [toastMessage, setToastMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<
@@ -282,16 +296,18 @@ export function SuperAdminWargaMonitoringTool({
     }
   };
 
-  // Keluarkan Pengguna dari Komunitas
-  const handleRemoveFromKomunitas = async (
+  // Keluarkan Pengguna dari Komunitas (Buka ConfirmDialog)
+  const handleRemoveFromKomunitas = (
     userItem: RegisteredUserItem,
     community: UserKomunitasAffiliation
   ) => {
-    const targetName = userItem.nama_lengkap || userItem.email || "Pengguna";
-    const confirmMsg = `Keluarkan ${targetName} dari komunitas ${community.nama}? Tindakan ini akan mencabut akses dan keanggotaannya di komunitas tersebut.`;
+    setConfirmState({ type: "remove_komunitas", userItem, community });
+  };
 
-    if (!window.confirm(confirmMsg)) return;
-
+  const executeRemoveFromKomunitas = async (
+    userItem: RegisteredUserItem,
+    community: UserKomunitasAffiliation
+  ) => {
     setProcessingUserId(userItem.id);
     try {
       const res = await removeUserFromKomunitasAction({
@@ -309,6 +325,7 @@ export function SuperAdminWargaMonitoringTool({
           })
         );
         setToastMessage({ text: res.message });
+        setConfirmState(null);
         router.refresh();
       } else {
         setToastMessage({ text: res.message, isError: true });
@@ -366,16 +383,16 @@ export function SuperAdminWargaMonitoringTool({
     }
   };
 
-  // Toggle Admin Pusat (Khusus Super Admin)
-  const handleToggleAdminPusat = async (userItem: RegisteredUserItem) => {
+  // Toggle Admin Pusat (Khusus Super Admin) - Buka ConfirmDialog
+  const handleToggleAdminPusat = (userItem: RegisteredUserItem) => {
     const isCurrentlyAdminPusat = Boolean(userItem.is_admin_pusat || isAdminPusat(userItem));
-    const targetName = userItem.nama_lengkap || userItem.email || "Pengguna";
-    const confirmMsg = isCurrentlyAdminPusat
-      ? `Cabut status Admin Pusat dari ${targetName}? Pengguna ini tidak lagi memiliki hak manajerial global.`
-      : `Angkat ${targetName} sebagai Admin Pusat? Pengguna ini akan memiliki wewenang manajerial global, mengelola Jarimas Market, dan menetapkan admin wilayah berjenjang.`;
+    setConfirmState({ type: "toggle_pusat", userItem, isCurrentlyAdminPusat });
+  };
 
-    if (!window.confirm(confirmMsg)) return;
-
+  const executeToggleAdminPusat = async (
+    userItem: RegisteredUserItem,
+    isCurrentlyAdminPusat: boolean
+  ) => {
     setProcessingUserId(userItem.id);
     try {
       const res = await toggleAdminPusatRoleAction(userItem.id, !isCurrentlyAdminPusat);
@@ -386,6 +403,7 @@ export function SuperAdminWargaMonitoringTool({
           )
         );
         setToastMessage({ text: res.message });
+        setConfirmState(null);
         router.refresh();
       } else {
         setToastMessage({ text: res.message, isError: true });
@@ -1443,6 +1461,49 @@ export function SuperAdminWargaMonitoringTool({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={
+          confirmState?.type === "remove_komunitas"
+            ? "Keluarkan dari Komunitas?"
+            : confirmState?.isCurrentlyAdminPusat
+            ? "Cabut Status Admin Pusat?"
+            : "Angkat sebagai Admin Pusat?"
+        }
+        description={
+          confirmState?.type === "remove_komunitas"
+            ? `Keluarkan ${confirmState.userItem.nama_lengkap || confirmState.userItem.email || "Pengguna"} dari komunitas ${confirmState.community.nama}? Tindakan ini akan mencabut akses dan keanggotaannya di komunitas tersebut.`
+            : confirmState?.type === "toggle_pusat"
+            ? confirmState.isCurrentlyAdminPusat
+              ? `Cabut status Admin Pusat dari ${confirmState.userItem.nama_lengkap || confirmState.userItem.email || "Pengguna"}? Pengguna ini tidak lagi memiliki hak manajerial global.`
+              : `Angkat ${confirmState.userItem.nama_lengkap || confirmState.userItem.email || "Pengguna"} sebagai Admin Pusat? Pengguna ini akan memiliki wewenang manajerial global, mengelola Jarimas Market, dan menetapkan admin wilayah berjenjang.`
+            : ""
+        }
+        confirmLabel={
+          confirmState?.type === "remove_komunitas"
+            ? "Ya, Keluarkan"
+            : confirmState?.isCurrentlyAdminPusat
+            ? "Ya, Cabut Status"
+            : "Ya, Angkat Admin Pusat"
+        }
+        variant={
+          confirmState?.type === "remove_komunitas" || confirmState?.isCurrentlyAdminPusat
+            ? "destructive"
+            : "default"
+        }
+        isLoading={Boolean(processingUserId)}
+        onConfirm={() => {
+          if (!confirmState) return;
+          if (confirmState.type === "remove_komunitas") {
+            return executeRemoveFromKomunitas(confirmState.userItem, confirmState.community);
+          }
+          return executeToggleAdminPusat(confirmState.userItem, confirmState.isCurrentlyAdminPusat);
+        }}
+      />
     </div>
   );
 }

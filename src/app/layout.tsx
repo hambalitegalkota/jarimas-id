@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { GlobalMessageNotificationProvider } from "@/components/notifications/global-message-notification-provider";
 import { ChunkErrorRecovery } from "@/components/chunk-error-recovery";
 import { GoogleOneTapPrompt } from "@/components/auth/google-one-tap";
+import { Toaster } from "@/components/ui/toast";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -85,6 +86,7 @@ export default function RootLayout({
               {children}
             </main>
             <BottomNav />
+            <Toaster />
             <GoogleOneTapPrompt />
           </GlobalMessageNotificationProvider>
         </ThemeProvider>

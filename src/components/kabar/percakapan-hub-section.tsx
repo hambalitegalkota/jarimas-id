@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { ChatDrawerModal } from "@/components/warga/chat-drawer-modal";
 import { TanyaAdminButton } from "@/components/warga/tanya-admin-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import { GroupChatModal } from "./group-chat-modal";
 import { CreateGrupKegiatanModal } from "./create-grup-kegiatan-modal";
 import { ManageGrupMembersModal } from "./manage-grup-members-modal";
@@ -81,6 +83,8 @@ export function PercakapanHubSection({
   // Modal State untuk Grup Kegiatan
   const [isCreateGrupModalOpen, setIsCreateGrupModalOpen] = useState(false);
   const [managingMembersRoom, setManagingMembersRoom] = useState<GrupChatRoom | null>(null);
+  const [deleteRoomTarget, setDeleteRoomTarget] = useState<GrupChatRoom | null>(null);
+  const [isDeletingRoom, setIsDeletingRoom] = useState(false);
 
   const canManage = isSuperAdmin || isAdminPusat || canManageGrupKegiatan;
 
@@ -174,22 +178,39 @@ export function PercakapanHubSection({
     }
   };
 
-  const handleDeleteKegiatanRoom = async (e: React.MouseEvent, room: GrupChatRoom) => {
+  const handleDeleteKegiatanRoom = (e: React.MouseEvent, room: GrupChatRoom) => {
     e.stopPropagation();
-    const confirm = window.confirm(
-      `Apakah Anda yakin ingin menghapus grup percakapan kegiatan "${room.nama}"? Seluruh riwayat obrolan di grup ini akan dihapus permanen.`
-    );
-    if (!confirm) return;
+    setDeleteRoomTarget(room);
+  };
 
+  const executeDeleteKegiatanRoom = async () => {
+    if (!deleteRoomTarget) return;
+    setIsDeletingRoom(true);
     try {
-      const res = await deleteGrupKegiatan(room.id);
+      const res = await deleteGrupKegiatan(deleteRoomTarget.id);
       if (res.success) {
+        setDeleteRoomTarget(null);
+        toast.add({
+          title: "Grup Dihapus",
+          description: res.message || `Grup "${deleteRoomTarget.nama}" berhasil dihapus.`,
+          type: "success",
+        });
         router.refresh();
       } else {
-        alert(res.message || "Gagal menghapus grup kegiatan.");
+        toast.add({
+          title: "Gagal Menghapus Grup",
+          description: res.message || "Gagal menghapus grup kegiatan.",
+          type: "error",
+        });
       }
     } catch (err: any) {
-      alert(err?.message || "Terjadi kesalahan.");
+      toast.add({
+        title: "Terjadi Kesalahan",
+        description: err?.message || "Terjadi kesalahan saat menghapus grup.",
+        type: "error",
+      });
+    } finally {
+      setIsDeletingRoom(false);
     }
   };
 
@@ -869,6 +890,24 @@ export function PercakapanHubSection({
         canManage={canManage}
         currentUserId={currentUserId}
         onMembersUpdated={() => router.refresh()}
+      />
+
+      {/* Dialog Konfirmasi Hapus Grup Kegiatan */}
+      <ConfirmDialog
+        open={Boolean(deleteRoomTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteRoomTarget(null);
+        }}
+        title="Hapus Grup Percakapan?"
+        description={
+          deleteRoomTarget
+            ? `Apakah Anda yakin ingin menghapus grup percakapan kegiatan "${deleteRoomTarget.nama}"? Seluruh riwayat obrolan di grup ini akan dihapus permanen.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus Grup"
+        variant="destructive"
+        isLoading={isDeletingRoom}
+        onConfirm={executeDeleteKegiatanRoom}
       />
     </div>
   );

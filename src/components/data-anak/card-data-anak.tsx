@@ -40,6 +40,7 @@ import { ModalMutasiDataAnak } from "./modal-mutasi-data-anak";
 import { extractActionHistoryFromDataAnak } from "@/lib/action-history-helpers";
 import type { DataAnakItem, KomunitasWithMembership } from "@/types/database";
 import { cn, maskNama, formatAgeDisplay, formatWhatsAppUrl } from "@/lib/utils";
+import { toast } from "@/components/ui/toast";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
 
 interface CardDataAnakProps {
@@ -185,8 +186,17 @@ export function CardDataAnak({
         };
         setCurrentChild(updated);
         onUpdate?.(updated);
+        toast.add({
+          title: "Data Dipulihkan",
+          description: `Data anak ${currentChild.nama_lengkap} berhasil dipulihkan.`,
+          type: "success",
+        });
       } else {
-        alert(res.message);
+        toast.add({
+          title: "Gagal Memulihkan Data",
+          description: res.message,
+          type: "error",
+        });
       }
     });
   };
@@ -224,7 +234,11 @@ export function CardDataAnak({
       });
 
       if (!res.success && !res.targetKomunitas) {
-        alert(res.message || "Komunitas mitra belum ditemukan.");
+        toast.add({
+          title: "Komunitas Mitra Belum Ditemukan",
+          description: res.message || "Komunitas mitra belum ditemukan.",
+          type: "warning",
+        });
         return;
       }
 
@@ -248,7 +262,11 @@ export function CardDataAnak({
       });
     } catch (err: any) {
       console.error("Error cross chat:", err);
-      alert("Gagal membuka komunikasi antar-komunitas: " + (err?.message || "Kesalahan sistem"));
+      toast.add({
+        title: "Gagal Membuka Komunikasi",
+        description: err?.message || "Terjadi kesalahan sistem.",
+        type: "error",
+      });
     } finally {
       setIsChatLoading(false);
     }
@@ -312,8 +330,17 @@ export function CardDataAnak({
         };
         setCurrentChild(updated);
         onUpdate?.(updated);
+        toast.add({
+          title: "Data Tervalidasi",
+          description: `Data anak ${currentChild.nama_lengkap} berhasil divalidasi.`,
+          type: "success",
+        });
       } else {
-        alert(res.message);
+        toast.add({
+          title: "Gagal Memvalidasi",
+          description: res.message,
+          type: "error",
+        });
       }
     });
   };

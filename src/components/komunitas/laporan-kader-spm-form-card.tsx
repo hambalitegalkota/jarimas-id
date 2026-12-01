@@ -32,6 +32,8 @@ import {
   deleteLaporanKaderSpmAction,
 } from "@/app/actions/laporan-kader";
 import { ModalPrintLaporanSpm } from "@/components/komunitas/modal-print-laporan-spm";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import type {
   KomunitasWithMembership,
   LaporanKaderSpmItem,
@@ -143,6 +145,8 @@ export function LaporanKaderSpmFormCard({
 
   // Riwayat State
   const [riwayatList, setRiwayatList] = useState<LaporanKaderSpmItem[]>([]);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [isDeletingLaporan, setIsDeletingLaporan] = useState(false);
   const [loadingRiwayat, setLoadingRiwayat] = useState<boolean>(false);
 
   // Print Modal State
@@ -334,8 +338,14 @@ export function LaporanKaderSpmFormCard({
     });
   };
 
-  const handleDeleteLaporan = async (id: string) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus laporan ini?")) return;
+  const handleDeleteLaporan = (id: string) => {
+    setDeleteTargetId(id);
+  };
+
+  const executeDeleteLaporan = async () => {
+    if (!deleteTargetId) return;
+    const id = deleteTargetId;
+    setIsDeletingLaporan(true);
     try {
       await deleteLaporanKaderSpmAction(id, komunitas.id);
       // Hapus juga dari localStorage
@@ -350,8 +360,20 @@ export function LaporanKaderSpmFormCard({
         // Ignore
       }
       fetchRiwayat();
+      setDeleteTargetId(null);
+      toast.add({
+        title: "Laporan Dihapus",
+        description: "Laporan kader 6 bidang SPM berhasil dihapus.",
+        type: "success",
+      });
     } catch (err: any) {
-      alert(err.message || "Gagal menghapus laporan.");
+      toast.add({
+        title: "Gagal Menghapus Laporan",
+        description: err?.message || "Terjadi kesalahan saat menghapus laporan.",
+        type: "error",
+      });
+    } finally {
+      setIsDeletingLaporan(false);
     }
   };
 
@@ -897,8 +919,9 @@ export function LaporanKaderSpmFormCard({
                           {(isAdminOrKader || item.user_id === currentUserId) && (
                             <button
                               type="button"
+                              disabled={isDeletingLaporan}
                               onClick={() => handleDeleteLaporan(item.id)}
-                              className="p-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center p-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
                               title="Hapus Laporan"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -963,6 +986,20 @@ export function LaporanKaderSpmFormCard({
         laporan={selectedPrintLaporan}
         isOpen={Boolean(selectedPrintLaporan)}
         onClose={() => setSelectedPrintLaporan(null)}
+      />
+
+      {/* Dialog Konfirmasi Hapus Laporan */}
+      <ConfirmDialog
+        open={Boolean(deleteTargetId)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetId(null);
+        }}
+        title="Hapus Laporan 6 SPM?"
+        description="Apakah Anda yakin ingin menghapus laporan kader ini? Data laporan yang sudah dihapus tidak dapat dikembalikan."
+        confirmLabel="Ya, Hapus Laporan"
+        variant="destructive"
+        isLoading={isDeletingLaporan}
+        onConfirm={executeDeleteLaporan}
       />
     </section>
   );

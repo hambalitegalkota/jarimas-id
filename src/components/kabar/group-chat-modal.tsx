@@ -22,6 +22,8 @@ import { deleteGrupKegiatan } from "@/app/actions/grup-kegiatan";
 import { createClient } from "@/utils/supabase/client";
 import type { PesanGrup, GrupChatRoom, RegisteredUserItem } from "@/types/database";
 import { ManageGrupMembersModal } from "./manage-grup-members-modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
 import { parseChatMessage } from "@/lib/chat-media-helper";
 
@@ -62,30 +64,48 @@ export function GroupChatModal({
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [showMembersModal, setShowMembersModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingGroup, setIsDeletingGroup] = useState(false);
   const { markGroupAsRead } = useGlobalMessageNotification();
 
   const isCreatorOrAdmin =
     Boolean(canManage) ||
     Boolean(currentUserId && room?.created_by === currentUserId);
 
-  const handleDeleteGroup = async () => {
+  const handleDeleteGroup = () => {
     if (!room) return;
-    const confirm = window.confirm(
-      `Apakah Anda yakin ingin menghapus grup kegiatan "${room.nama}"? Seluruh riwayat percakapan dan keanggotaan dalam grup ini akan dihapus secara permanen.`
-    );
-    if (!confirm) return;
+    setShowDeleteConfirm(true);
+  };
 
+  const executeDeleteGroup = async () => {
+    if (!room) return;
+    setIsDeletingGroup(true);
     try {
       const res = await deleteGrupKegiatan(room.id);
       if (res.success) {
-        alert(res.message || "Grup kegiatan berhasil dihapus.");
+        setShowDeleteConfirm(false);
+        toast.add({
+          title: "Grup Kegiatan Dihapus",
+          description: res.message || "Grup kegiatan berhasil dihapus.",
+          type: "success",
+        });
         onClose();
         router.refresh();
       } else {
-        alert(res.message || "Gagal menghapus grup kegiatan.");
+        toast.add({
+          title: "Gagal Menghapus Grup",
+          description: res.message || "Gagal menghapus grup kegiatan.",
+          type: "error",
+        });
       }
     } catch (err: any) {
-      alert(err?.message || "Terjadi kesalahan saat menghapus grup.");
+      toast.add({
+        title: "Terjadi Kesalahan",
+        description: err?.message || "Terjadi kesalahan saat menghapus grup.",
+        type: "error",
+      });
+    } finally {
+      setIsDeletingGroup(false);
     }
   };
 
@@ -321,8 +341,9 @@ export function GroupChatModal({
                 <button
                   type="button"
                   onClick={handleDeleteGroup}
+                  disabled={isDeletingGroup}
                   title="Hapus Grup Kegiatan Ini"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -513,6 +534,7 @@ export function GroupChatModal({
           </form>
         </div>
       </div>
+
       <ManageGrupMembersModal
         isOpen={showMembersModal}
         onClose={() => setShowMembersModal(false)}
@@ -521,6 +543,21 @@ export function GroupChatModal({
         canManage={isCreatorOrAdmin}
         currentUserId={currentUserId}
         onMembersUpdated={() => router.refresh()}
+      />
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        onOpenChange={setShowDeleteConfirm}
+        title="Hapus Grup Kegiatan?"
+        description={
+          room
+            ? `Apakah Anda yakin ingin menghapus grup kegiatan "${room.nama}"? Seluruh riwayat percakapan dan keanggotaan dalam grup ini akan dihapus secara permanen.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus Grup"
+        variant="destructive"
+        isLoading={isDeletingGroup}
+        onConfirm={executeDeleteGroup}
       />
     </>
   );

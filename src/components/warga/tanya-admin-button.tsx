@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { MessageCircleQuestion, Loader2, Sparkles } from "lucide-react";
 import { ChatDrawerModal } from "@/components/warga/chat-drawer-modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { getAdminPusatProfile } from "@/app/actions/pertemanan";
 import type { RegisteredUserItem } from "@/types/database";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,7 @@ export function TanyaAdminButton({
 }: TanyaAdminButtonProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [targetAdmin, setTargetAdmin] = useState<RegisteredUserItem | null>(
     adminPusatInitial || null
@@ -65,12 +67,7 @@ export function TanyaAdminButton({
   const handleClick = async () => {
     // 1. Pengguna belum registrasi / login
     if (!currentUserId) {
-      const confirmLogin = window.confirm(
-        "Silakan masuk atau registrasi terlebih dahulu untuk memulai percakapan langsung dengan Admin Pusat Jarimas Indonesia."
-      );
-      if (confirmLogin) {
-        router.push("/login");
-      }
+      setShowLoginPrompt(true);
       return;
     }
 
@@ -159,6 +156,20 @@ export function TanyaAdminButton({
           currentUserId={currentUserId || null}
         />
       )}
+
+      {/* Dialog Ajakan Masuk untuk Tamu */}
+      <ConfirmDialog
+        open={showLoginPrompt}
+        onOpenChange={setShowLoginPrompt}
+        title="Masuk untuk Tanya Admin"
+        description="Silakan masuk atau registrasi terlebih dahulu untuk memulai percakapan langsung dengan Admin Pusat Jarimas Indonesia."
+        confirmLabel="Masuk Sekarang"
+        cancelLabel="Nanti Saja"
+        onConfirm={() => {
+          setShowLoginPrompt(false);
+          router.push("/login");
+        }}
+      />
     </>
   );
 }

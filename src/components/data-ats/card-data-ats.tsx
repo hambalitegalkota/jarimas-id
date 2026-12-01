@@ -27,6 +27,7 @@ import { ModalHapusAts } from "./modal-hapus-ats";
 import { getJenjangAts, normalizeKeinginanSekolah, getNumericAgeAts } from "@/lib/ats-helpers";
 import type { DataAtsItem } from "@/types/database";
 import { cn, maskNama, formatAgeDisplay } from "@/lib/utils";
+import { toast } from "@/components/ui/toast";
 
 interface CardDataAtsProps {
   ats: DataAtsItem;
@@ -128,8 +129,17 @@ export function CardDataAts({
         };
         setCurrentAts(updated);
         onUpdate?.(updated);
+        toast.add({
+          title: "Data ATS Dipulihkan",
+          description: `Data ${currentAts.nama_lengkap} berhasil dipulihkan.`,
+          type: "success",
+        });
       } else {
-        alert(res.message);
+        toast.add({
+          title: "Gagal Memulihkan Data ATS",
+          description: res.message,
+          type: "error",
+        });
       }
     });
   };
@@ -144,8 +154,17 @@ export function CardDataAts({
         };
         setCurrentAts(updated);
         onUpdate?.(updated);
+        toast.add({
+          title: "Data ATS Tervalidasi",
+          description: `Data ${currentAts.nama_lengkap} berhasil divalidasi.`,
+          type: "success",
+        });
       } else {
-        alert(res.message);
+        toast.add({
+          title: "Gagal Memvalidasi ATS",
+          description: res.message,
+          type: "error",
+        });
       }
     });
   };

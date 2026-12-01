@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import Image from "next/image";
 import { BookOpen, ExternalLink, Info, Trash2, Loader2, Tag } from "lucide-react";
 import { deleteBukuDigital } from "@/app/actions/buku-digital";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import type { BukuDigital } from "@/types/database";
 
 interface BukuCardProps {
@@ -15,19 +17,32 @@ interface BukuCardProps {
 
 export function BukuCard({ buku, isSuperAdmin, onOpenDetail, onDeleted }: BukuCardProps) {
   const [isDeleting, startDeleteTransition] = useTransition();
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm(`Apakah Anda yakin ingin menghapus buku "${buku.judul}"?`)) {
-      startDeleteTransition(async () => {
-        const res = await deleteBukuDigital(buku.id);
-        if (res.success && onDeleted) {
-          onDeleted();
-        } else if (!res.success) {
-          alert(res.message);
-        }
-      });
-    }
+    setShowDeleteConfirm(true);
+  };
+
+  const executeDelete = () => {
+    startDeleteTransition(async () => {
+      const res = await deleteBukuDigital(buku.id);
+      if (res.success) {
+        setShowDeleteConfirm(false);
+        toast.add({
+          title: "Buku Dihapus",
+          description: `Buku "${buku.judul}" berhasil dihapus dari perpustakaan.`,
+          type: "success",
+        });
+        onDeleted?.();
+      } else {
+        toast.add({
+          title: "Gagal Menghapus Buku",
+          description: res.message,
+          type: "error",
+        });
+      }
+    });
   };
 
   return (
@@ -128,6 +143,17 @@ export function BukuCard({ buku, isSuperAdmin, onOpenDetail, onDeleted }: BukuCa
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        onOpenChange={setShowDeleteConfirm}
+        title="Hapus Buku Digital?"
+        description={`Apakah Anda yakin ingin menghapus buku "${buku.judul}" dari Perpustakaan Digital?`}
+        confirmLabel="Ya, Hapus Buku"
+        variant="destructive"
+        isLoading={isDeleting}
+        onConfirm={executeDelete}
+      />
     </div>
   );
 }
