@@ -8,13 +8,7 @@ import {
   Users,
   Building2,
   Trash2,
-  Send,
   Loader2,
-  ShieldCheck,
-  AlertCircle,
-  Reply,
-  CornerDownRight,
-  X,
   MessageSquareOff,
 } from "lucide-react";
 import {
@@ -27,6 +21,10 @@ import {
 import type { KabarItem, KomentarKabar } from "@/types/database";
 import { cn, isAdminPusat, isSuperAdmin as checkIsSuperAdmin } from "@/lib/utils";
 import { LoginPromptModal } from "@/components/kabar/login-prompt-modal";
+import {
+  KabarCommentsSection,
+  formatKabarTimeAgo,
+} from "@/components/kabar/kabar-comments-section";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 
@@ -42,29 +40,6 @@ const AVAILABLE_REACTIONS = [
   { emoji: "🙏", label: "Terima Kasih" },
   { emoji: "😊", label: "Senang" },
 ];
-
-function formatTimeAgo(dateString: string): string {
-  try {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffSec = Math.floor(diffMs / 1000);
-    const diffMin = Math.floor(diffSec / 60);
-    const diffHour = Math.floor(diffMin / 60);
-    const diffDay = Math.floor(diffHour / 24);
-
-    if (diffSec < 60) return "Baru saja";
-    if (diffMin < 60) return `${diffMin}m lalu`;
-    if (diffHour < 24) return `${diffHour}h lalu`;
-    if (diffDay < 7) return `${diffDay}d lalu`;
-    return date.toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "short",
-    });
-  } catch {
-    return "Baru saja";
-  }
-}
 
 export function KabarCard({
   kabar,
@@ -106,7 +81,6 @@ export function KabarCard({
     | null
   >(null);
 
-  // Sinkronisasi data komentar, reaksi, dan status komentar ketika props kabar diperbarui
   useEffect(() => {
     if (kabar.komentar_list) {
       setComments(kabar.komentar_list);
@@ -128,8 +102,7 @@ export function KabarCard({
   const isAuthor = currentUserId && kabar.user_id === currentUserId;
   const canManagePost = isAuthor || isSuperAdmin;
   const canDelete = isAuthor || isSuperAdmin;
-  const authorName =
-    kabar.profiles?.nama_lengkap || "Warga JARIMAS";
+  const authorName = kabar.profiles?.nama_lengkap || "Warga JARIMAS";
   const authorInitial = authorName.charAt(0).toUpperCase();
   const authorProfile = kabar.profiles as any;
   const authorUrl = authorProfile?.username
@@ -137,30 +110,6 @@ export function KabarCard({
     : kabar.user_id
     ? `/u/${kabar.user_id}`
     : null;
-
-  const visibleComments = comments;
-
-  // Susun struktur komentar berulir
-  const commentsMap = new Map(visibleComments.map((c) => [c.id, c]));
-  const rootComments: KomentarKabar[] = [];
-  const repliesByRootId = new Map<string, KomentarKabar[]>();
-
-  visibleComments.forEach((comment) => {
-    if (!comment.parent_id || !commentsMap.has(comment.parent_id)) {
-      rootComments.push(comment);
-    } else {
-      let rootId = comment.parent_id;
-      while (
-        commentsMap.get(rootId)?.parent_id &&
-        commentsMap.has(commentsMap.get(rootId)!.parent_id!)
-      ) {
-        rootId = commentsMap.get(rootId)!.parent_id!;
-      }
-      const existing = repliesByRootId.get(rootId) || [];
-      existing.push(comment);
-      repliesByRootId.set(rootId, existing);
-    }
-  });
 
   const handleReactionButtonClick = () => {
     if (!currentUserId) {
@@ -217,9 +166,8 @@ export function KabarCard({
       setShowAuthModal(true);
       return;
     }
-    if (commentsDisabled) {
-      return;
-    }
+    if (commentsDisabled) return;
+
     const targetName = targetComment.profiles?.nama_lengkap || "Warga";
     setReplyingTo({
       id: targetComment.id,
@@ -286,18 +234,6 @@ export function KabarCard({
         setCommentText(contentToSend);
       }
     });
-  };
-
-  const handleDeletePost = () => {
-    setConfirmAction({ type: "delete_post" });
-  };
-
-  const handleDeleteComment = (commentId: string) => {
-    setConfirmAction({ type: "delete_comment", commentId });
-  };
-
-  const handleToggleComments = () => {
-    setConfirmAction({ type: "toggle_comments", newDisabled: !commentsDisabled });
   };
 
   const executeConfirmedAction = () => {
@@ -378,134 +314,11 @@ export function KabarCard({
     }
   };
 
-  const renderCommentItem = (
-    comment: KomentarKabar,
-    isReply: boolean = false
-  ) => {
-    const commentAuthor = comment.profiles?.nama_lengkap || "Warga";
-    const commentInitial = commentAuthor.charAt(0).toUpperCase();
-    const commentProfile = comment.profiles as any;
-    const commentAuthorUrl = commentProfile?.username
-      ? `/u/${commentProfile.username}`
-      : comment.user_id
-      ? `/u/${comment.user_id}`
-      : null;
-
-    const canDeleteThisComment =
-      currentUserId &&
-      (comment.user_id === currentUserId ||
-        kabar.user_id === currentUserId ||
-        isSuperAdmin);
-
-    let repliedToAuthor: string | null = null;
-    if (comment.parent_id && commentsMap.has(comment.parent_id)) {
-      repliedToAuthor =
-        commentsMap.get(comment.parent_id)?.profiles?.nama_lengkap || "Warga";
-    }
-
-    return (
-      <div
-        key={comment.id}
-        className={cn(
-          "flex items-start gap-2.5 group/comment",
-          isReply && "pt-1"
-        )}
-      >
-        {commentAuthorUrl ? (
-          <Link
-            href={commentAuthorUrl}
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-lg font-bold border hover:ring-2 hover:ring-primary/60 transition-all",
-              isReply
-                ? "h-7 w-7 text-xs bg-muted border-border text-muted-foreground"
-                : "h-8 w-8 text-xs bg-primary/10 border-primary/20 text-primary"
-            )}
-            title={`Buka profil ${commentAuthor}`}
-          >
-            {commentInitial}
-          </Link>
-        ) : (
-          <div
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-lg font-bold border",
-              isReply
-                ? "h-7 w-7 text-xs bg-muted border-border text-muted-foreground"
-                : "h-8 w-8 text-xs bg-primary/10 border-primary/20 text-primary"
-            )}
-          >
-            {commentInitial}
-          </div>
-        )}
-        <div className="flex-1 rounded-lg border border-border bg-card p-3 text-sm space-y-1 shadow-2xs">
-          <div className="flex items-center justify-between gap-1 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
-              {commentAuthorUrl ? (
-                <Link
-                  href={commentAuthorUrl}
-                  className="font-bold text-foreground text-xs sm:text-sm hover:text-primary hover:underline transition-colors"
-                  title={`Buka profil ${commentAuthor}`}
-                >
-                  {commentAuthor}
-                </Link>
-              ) : (
-                <span className="font-bold text-foreground text-xs sm:text-sm">
-                  {commentAuthor}
-                </span>
-              )}
-
-              {repliedToAuthor && (
-                <span className="inline-flex items-center gap-1 text-2xs text-primary font-semibold">
-                  <span>↳ membalas</span>
-                  <span className="underline">@{repliedToAuthor}</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-2xs font-medium text-muted-foreground" suppressHydrationWarning>
-                {formatTimeAgo(comment.created_at)}
-              </span>
-
-              {!commentsDisabled && (
-                <button
-                  type="button"
-                  onClick={() => handleReplyClick(comment)}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                  title={`Balas komentar ${commentAuthor}`}
-                >
-                  <Reply className="h-3 w-3" />
-                  <span>Balas</span>
-                </button>
-              )}
-
-              {canDeleteThisComment && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteComment(comment.id)}
-                  disabled={isPendingDeleteComment}
-                  className="inline-flex items-center justify-center h-5 w-5 rounded-md text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
-                  title="Hapus komentar ini"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <p className="text-foreground text-xs sm:text-sm leading-relaxed break-words whitespace-pre-line">
-            {comment.konten}
-          </p>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <article className="rounded-lg border border-border bg-card shadow-xs transition-all hover:border-primary/40 overflow-hidden">
       {/* Card Header: Author Info & Visibilitas */}
       <div className="flex items-start justify-between p-4 pb-2.5">
         <div className="flex items-center gap-3">
-          {/* Avatar */}
           {authorUrl ? (
             <Link
               href={authorUrl}
@@ -547,10 +360,11 @@ export function KabarCard({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-2xs font-medium text-muted-foreground">
-              <span suppressHydrationWarning>{formatTimeAgo(kabar.created_at)}</span>
+              <span suppressHydrationWarning>
+                {formatKabarTimeAgo(kabar.created_at)}
+              </span>
               <span>•</span>
 
-              {/* Visibility Badge Kabar */}
               <span className="inline-flex items-center gap-1 font-semibold">
                 {kabar.visibilitas === "publik" && (
                   <>
@@ -590,7 +404,12 @@ export function KabarCard({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handleToggleComments}
+              onClick={() =>
+                setConfirmAction({
+                  type: "toggle_comments",
+                  newDisabled: !commentsDisabled,
+                })
+              }
               disabled={isPendingToggleComments}
               className={cn(
                 "flex min-h-[34px] h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors border cursor-pointer",
@@ -621,7 +440,7 @@ export function KabarCard({
 
             {canDelete && (
               <button
-                onClick={handleDeletePost}
+                onClick={() => setConfirmAction({ type: "delete_post" })}
                 disabled={isPendingDelete}
                 aria-label="Hapus postingan"
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors border border-transparent hover:border-rose-200 cursor-pointer"
@@ -664,7 +483,6 @@ export function KabarCard({
 
       {/* Interactive Bottom Bar */}
       <div className="relative mt-2 border-t border-border px-4 py-2 flex items-center justify-between">
-        {/* Reaction Picker Button & Popover */}
         <div className="relative">
           <button
             onClick={handleReactionButtonClick}
@@ -680,7 +498,6 @@ export function KabarCard({
             <span>{userReaction ? "Bereaksi" : "Beri Reaksi"}</span>
           </button>
 
-          {/* Reaction Picker Popup */}
           {showReactionPicker && (
             <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1.5 rounded-lg border border-border bg-card p-1.5 shadow-lg animate-in fade-in zoom-in-95 z-20">
               {AVAILABLE_REACTIONS.map((item) => (
@@ -689,7 +506,8 @@ export function KabarCard({
                   onClick={() => handleReactionClick(item.emoji)}
                   className={cn(
                     "flex h-8 w-8 items-center justify-center rounded-md text-base transition-transform hover:scale-125 active:scale-95 cursor-pointer",
-                    userReaction === item.emoji && "bg-primary/15 scale-110 border border-primary/30"
+                    userReaction === item.emoji &&
+                      "bg-primary/15 scale-110 border border-primary/30"
                   )}
                   title={item.label}
                 >
@@ -700,7 +518,6 @@ export function KabarCard({
           )}
         </div>
 
-        {/* Comment Toggle Button */}
         <button
           onClick={() => setShowComments(!showComments)}
           className={cn(
@@ -715,139 +532,34 @@ export function KabarCard({
           ) : (
             <MessageCircle className="h-3.5 w-3.5" />
           )}
-          <span>{visibleComments.length} Komentar</span>
+          <span>{comments.length} Komentar</span>
         </button>
       </div>
 
       {/* Expanded Comments Section */}
       {showComments && (
-        <div className="border-t border-border bg-muted/40 p-3 sm:p-4 space-y-3">
-          {/* List of Threaded Comments */}
-          {visibleComments.length === 0 ? (
-            <p className="text-center text-xs text-muted-foreground py-2">
-              {commentsDisabled ? "Komentar dinonaktifkan." : "Belum ada komentar."}
-            </p>
-          ) : (
-            <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-              {rootComments.map((rootComment) => {
-                const replies = repliesByRootId.get(rootComment.id) || [];
-
-                return (
-                  <div key={rootComment.id} className="space-y-2">
-                    {/* Root Comment */}
-                    {renderCommentItem(rootComment, false)}
-
-                    {/* Threaded Replies */}
-                    {replies.length > 0 && (
-                      <div className="ml-3 sm:ml-5 pl-2.5 border-l-2 border-border space-y-2 pt-1">
-                        {replies.map((reply) =>
-                          renderCommentItem(reply, true)
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Comment Error Alert */}
-          {commentError && (
-            <div className="flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 p-2.5 text-xs font-semibold text-rose-900 animate-in fade-in">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-              <span className="flex-1">{commentError}</span>
-              <button
-                type="button"
-                onClick={() => setCommentError(null)}
-                className="text-2xs underline font-bold hover:text-rose-950 cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          )}
-
-          {/* New Comment / Reply Input Form */}
-          {commentsDisabled ? (
-            <div className="flex items-center gap-2 rounded-lg border border-secondary/30 bg-secondary/10 p-3 text-xs font-semibold text-secondary-foreground animate-in fade-in">
-              <MessageSquareOff className="h-4 w-4 shrink-0 text-secondary" />
-              <span>
-                Komentar pada postingan ini telah dinonaktifkan oleh pembuat kabar.
-              </span>
-            </div>
-          ) : (
-            <form onSubmit={handleCommentSubmit} className="space-y-2 pt-1">
-              {/* Banner Balasan Aktif */}
-              {replyingTo && (
-                <div className="flex items-center justify-between rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary border border-primary/20 animate-in fade-in slide-in-from-top-1">
-                  <div className="flex items-center gap-1.5">
-                    <CornerDownRight className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Membalas <strong className="font-bold">@{replyingTo.authorName}</strong>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setReplyingTo(null)}
-                    className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-primary/20 transition-colors cursor-pointer"
-                    title="Batalkan balasan"
-                  >
-                    <X className="h-3 w-3" />
-                    <span>Batal</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <input
-                  ref={commentInputRef}
-                  type="text"
-                  value={commentText}
-                  onChange={(e) => {
-                    setCommentText(e.target.value);
-                    if (commentError) setCommentError(null);
-                  }}
-                  onFocus={() => {
-                    if (!currentUserId) {
-                      setShowAuthModal(true);
-                    }
-                  }}
-                  onClick={() => {
-                    if (!currentUserId) {
-                      setShowAuthModal(true);
-                    }
-                  }}
-                  readOnly={!currentUserId}
-                  placeholder={
-                    currentUserId
-                      ? replyingTo
-                        ? `Tulis balasan untuk @${replyingTo.authorName}...`
-                        : "Tulis komentar Anda..."
-                      : "Silahkan login untuk memberikan komentar..."
-                  }
-                  className="flex-1 min-h-[44px] h-11 rounded-lg border border-border bg-background px-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden"
-                />
-                <button
-                  type={currentUserId ? "submit" : "button"}
-                  onClick={() => {
-                    if (!currentUserId) {
-                      setShowAuthModal(true);
-                    }
-                  }}
-                  disabled={currentUserId ? !commentText.trim() || isPendingComment : false}
-                  className="flex min-h-[44px] h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-2xs cursor-pointer shrink-0"
-                  aria-label={replyingTo ? "Kirim Balasan" : "Kirim Komentar"}
-                  title={replyingTo ? "Kirim Balasan" : "Kirim Komentar"}
-                >
-                  {isPendingComment ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+        <KabarCommentsSection
+          kabarOwnerId={kabar.user_id}
+          currentUserId={currentUserId}
+          isSuperAdmin={isSuperAdmin}
+          comments={comments}
+          commentsDisabled={commentsDisabled}
+          commentText={commentText}
+          onChangeCommentText={setCommentText}
+          commentError={commentError}
+          onClearCommentError={() => setCommentError(null)}
+          replyingTo={replyingTo}
+          onClearReplyingTo={() => setReplyingTo(null)}
+          onReplyClick={handleReplyClick}
+          onDeleteComment={(commentId) =>
+            setConfirmAction({ type: "delete_comment", commentId })
+          }
+          onSubmitComment={handleCommentSubmit}
+          onRequireAuth={() => setShowAuthModal(true)}
+          isPendingComment={isPendingComment}
+          isPendingDeleteComment={isPendingDeleteComment}
+          commentInputRef={commentInputRef}
+        />
       )}
 
       {/* Login Prompt Modal for Guests */}
