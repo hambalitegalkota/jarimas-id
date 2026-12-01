@@ -2,7 +2,30 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient, createAdminClient } from "@/utils/supabase/server";
-import { toValidUUID, formatPeranDisplay } from "@/lib/utils";
+import {
+  escapeIlikePattern,
+  formatPeranDisplay,
+  normalizeEmail,
+  normalizeUsername,
+  toValidUUID,
+} from "@/lib/utils";
+import { findPrimaryProfileByEmail } from "@/lib/profile-identity";
+
+const RESERVED_USERNAMES = new Set([
+  "admin",
+  "superadmin",
+  "jarimas",
+  "profil",
+  "profile",
+  "login",
+  "register",
+  "komunitas",
+  "kabar",
+  "market",
+  "perpustakaan",
+  "api",
+  "auth",
+]);
 import {
   filterLowestHierarchicalCommunities,
   formatCommunityDisplayName,
@@ -37,7 +60,7 @@ export async function updateUserProfile(
     }
 
     const rawNama = (formData.get("nama_lengkap") as string)?.trim() || "";
-    const rawUsername = (formData.get("username") as string)?.trim().toLowerCase() || "";
+    const rawUsername = normalizeUsername(formData.get("username") as string);
     const rawBio = (formData.get("bio") as string)?.trim() || "";
     const rawWa = (formData.get("nomor_wa") as string)?.trim() || "";
     const rawInstagram = (formData.get("instagram_username") as string)?.trim().replace(/^@/, "") || "";
@@ -76,23 +99,35 @@ export async function updateUserProfile(
         };
       }
 
+      if (RESERVED_USERNAMES.has(rawUsername)) {
+        return {
+          success: false,
+          message: `Username "@${rawUsername}" merupakan nama sistem dan tidak dapat digunakan.`,
+          errors: { username: ["Username tidak tersedia."] },
+        };
+      }
+
       cleanUsername = rawUsername;
     }
 
     const adminClient = createAdminClient() || supabase;
 
-    // Cek ketersediaan username jika diubah
+    // Cek ketersediaan username secara case-insensitive dan kebal karakter wildcard (_)
     if (cleanUsername) {
-      const { data: existingUser, error: checkErr } = await adminClient
+      const { data: usernameCandidates, error: checkErr } = await adminClient
         .from("profiles")
-        .select("id")
-        .eq("username", cleanUsername)
+        .select("id, username")
+        .ilike("username", escapeIlikePattern(cleanUsername))
         .neq("id", user.id)
-        .maybeSingle();
+        .limit(5);
 
       if (checkErr) {
         console.warn("Error saat memeriksa username:", checkErr);
       }
+
+      const existingUser = (usernameCandidates || []).find(
+        (row: any) => normalizeUsername(row.username) === cleanUsername
+      );
 
       if (existingUser) {
         return {
@@ -153,6 +188,7 @@ export async function updateUserProfile(
     }
 
     // Siapkan payload pembaruan
+    const normalizedAuthEmail = normalizeEmail(user.email);
     const updatePayload: Record<string, any> = {
       nama_lengkap: rawNama,
       username: cleanUsername,
@@ -164,6 +200,10 @@ export async function updateUserProfile(
       tampilkan_kontak: showKontak,
       updated_at: new Date().toISOString(),
     };
+
+    if (normalizedAuthEmail) {
+      updatePayload.email = normalizedAuthEmail;
+    }
 
     if (finalAvatarUrl !== undefined) {
       updatePayload.avatar_url = finalAvatarUrl;
@@ -177,6 +217,20 @@ export async function updateUserProfile(
 
     if (updateErr) {
       console.error("Gagal memperbarui profil pengguna:", updateErr);
+      const errMsgLower = (updateErr.message || "").toLowerCase();
+      if (updateErr.code === "23505" && errMsgLower.includes("username")) {
+        return {
+          success: false,
+          message: `Username "@${cleanUsername}" baru saja digunakan oleh pengguna lain. Silakan pilih username lain.`,
+          errors: { username: ["Username sudah dipakai orang lain."] },
+        };
+      }
+      if (updateErr.code === "23505" && errMsgLower.includes("email")) {
+        return {
+          success: false,
+          message: "Alamat email akun Anda terdeteksi duplikat pada profil lain. Hubungi Admin Pusat untuk penggabungan profil.",
+        };
+      }
       return {
         success: false,
         message: "Gagal menyimpan perubahan profil: " + (updateErr.message || "Kesalahan database"),
@@ -211,16 +265,17 @@ export async function getPublicProfileData(identifier: string, forceIncludeAll: 
     const adminClient = createAdminClient();
     if (!adminClient) return null;
 
-    const cleanId = identifier.trim().toLowerCase().replace(/^@/, "");
+    const cleanId = normalizeUsername(identifier);
 
-    // 1. Coba cari berdasarkan username terlebih dahulu
-    let query = adminClient
+    // 1. Coba cari berdasarkan username terlebih dahulu (kebal wildcard _ dan spasi)
+    const { data: usernameRows } = await adminClient
       .from("profiles")
       .select("id, nama_lengkap, email, avatar_url, username, bio, nomor_wa, instagram_username, is_super_admin, is_admin_pusat, is_profil_publik, tampilkan_komunitas, tampilkan_kontak, created_at")
-      .ilike("username", cleanId)
-      .maybeSingle();
+      .ilike("username", escapeIlikePattern(cleanId))
+      .limit(5);
 
-    let { data: profile } = await query;
+    let profile: any =
+      (usernameRows || []).find((row: any) => normalizeUsername(row.username) === cleanId) || null;
 
     // 2. Jika tidak ditemukan dan identifier adalah format UUID, cari berdasarkan ID
     if (!profile) {
@@ -235,13 +290,13 @@ export async function getPublicProfileData(identifier: string, forceIncludeAll: 
       }
     }
 
-    // 3. Jika tidak ditemukan dan identifier mengandung format email, cari berdasarkan email
+    // 3. Jika tidak ditemukan dan identifier mengandung format email, cari profil utama berdasarkan email
     if (!profile && cleanId.includes("@")) {
-      const { data: profileByEmail } = await adminClient
-        .from("profiles")
-        .select("id, nama_lengkap, email, avatar_url, username, bio, nomor_wa, instagram_username, is_super_admin, is_admin_pusat, is_profil_publik, tampilkan_komunitas, tampilkan_kontak, created_at")
-        .ilike("email", cleanId)
-        .maybeSingle();
+      const { profile: profileByEmail } = await findPrimaryProfileByEmail(
+        adminClient,
+        cleanId,
+        "id, nama_lengkap, email, avatar_url, username, bio, nomor_wa, instagram_username, is_super_admin, is_admin_pusat, is_profil_publik, tampilkan_komunitas, tampilkan_kontak, created_at"
+      );
       profile = profileByEmail;
     }
 

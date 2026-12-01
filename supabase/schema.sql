@@ -41,27 +41,33 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tampilkan_kontak BOOLEAN DE
 -- Trigger otomatis sinkronisasi dari auth.users ke profiles
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
+DECLARE
+  norm_email TEXT := LOWER(TRIM(COALESCE(new.email, '')));
+  meta_name TEXT := NULLIF(TRIM(COALESCE(new.raw_user_meta_data->>'nama_lengkap', '')), '');
 BEGIN
   INSERT INTO public.profiles (id, nama_lengkap, email, is_super_admin)
   VALUES (
     new.id,
-    COALESCE(new.raw_user_meta_data->>'nama_lengkap', split_part(new.email, '@', 1)),
-    new.email,
+    COALESCE(meta_name, split_part(norm_email, '@', 1)),
+    NULLIF(norm_email, ''),
     CASE 
-      WHEN lower(COALESCE(new.email, '')) = 'jarimas.id@gmail.com' 
-        OR lower(COALESCE(new.email, '')) LIKE 'jarimas.id@%'
-        OR lower(COALESCE(new.raw_user_meta_data->>'nama_lengkap', '')) LIKE '%jarimas indonesia%'
+      WHEN norm_email = 'jarimas.id@gmail.com' 
+        OR norm_email LIKE 'jarimas.id@%'
+        OR lower(COALESCE(meta_name, '')) LIKE '%jarimas indonesia%'
       THEN TRUE
       ELSE FALSE
     END
   )
   ON CONFLICT (id) DO UPDATE SET
-    email = EXCLUDED.email,
-    nama_lengkap = COALESCE(EXCLUDED.nama_lengkap, profiles.nama_lengkap),
+    email = COALESCE(NULLIF(EXCLUDED.email, ''), profiles.email),
+    nama_lengkap = CASE
+      WHEN NULLIF(TRIM(COALESCE(profiles.nama_lengkap, '')), '') IS NULL THEN EXCLUDED.nama_lengkap
+      ELSE profiles.nama_lengkap
+    END,
     is_super_admin = CASE 
-      WHEN lower(COALESCE(EXCLUDED.email, '')) = 'jarimas.id@gmail.com' 
-        OR lower(COALESCE(EXCLUDED.email, '')) LIKE 'jarimas.id@%'
-        OR lower(COALESCE(EXCLUDED.nama_lengkap, profiles.nama_lengkap, '')) LIKE '%jarimas indonesia%'
+      WHEN COALESCE(EXCLUDED.email, '') = 'jarimas.id@gmail.com' 
+        OR COALESCE(EXCLUDED.email, '') LIKE 'jarimas.id@%'
+        OR lower(COALESCE(profiles.nama_lengkap, EXCLUDED.nama_lengkap, '')) LIKE '%jarimas indonesia%'
       THEN TRUE
       ELSE profiles.is_super_admin
     END;

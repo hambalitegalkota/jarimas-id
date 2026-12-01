@@ -11,6 +11,7 @@ import {
   isAdminKota as checkIsAdminKota,
   isSuperOrAdminPusat as checkIsSuperOrAdminPusat,
   isProtectedSuperAdmin,
+  normalizeEmail,
 } from "@/lib/utils";
 import { findOrGenerateKomunitasSeed } from "@/lib/constants/tegal-data";
 import { syncPosyanduMemberToWargaAndBerjenjang } from "@/lib/posyandu-sync-helpers";
@@ -65,7 +66,7 @@ async function getAuthenticatedUserContext() {
         {
           id: user.id,
           nama_lengkap: userFullProfile.nama_lengkap,
-          email: userFullProfile.email,
+          email: normalizeEmail(userFullProfile.email),
           is_super_admin: true,
           updated_at: new Date().toISOString(),
         },
@@ -83,7 +84,7 @@ async function getAuthenticatedUserContext() {
         {
           id: user.id,
           nama_lengkap: userFullProfile.nama_lengkap,
-          email: userFullProfile.email,
+          email: normalizeEmail(userFullProfile.email),
           is_admin_pusat: true,
           updated_at: new Date().toISOString(),
         },

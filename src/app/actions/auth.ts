@@ -10,7 +10,8 @@ import {
   ResetPasswordSchema,
 } from "@/lib/zod-schemas";
 import { sendJarimasWelcomeGreeting } from "@/app/actions/pertemanan";
-import { isSuperAdmin as checkIsSuperAdmin, toValidUUID } from "@/lib/utils";
+import { findPrimaryProfileByEmail } from "@/lib/profile-identity";
+import { isSuperAdmin as checkIsSuperAdmin, normalizeEmail, toValidUUID } from "@/lib/utils";
 import type { AuthActionState } from "@/types/database";
 
 const NETWORK_ERROR_MESSAGE =
@@ -49,6 +50,7 @@ export async function registerUser(
     }
 
     const { namaLengkap, email, password } = validationResult.data;
+    const normalizedEmail = normalizeEmail(email);
 
     let supabase;
     try {
@@ -60,9 +62,29 @@ export async function registerUser(
       };
     }
 
+    const adminClient = createAdminClient() || supabase;
+
+    // Cegah pendaftaran ulang dengan alamat email yang sama di public.profiles
+    try {
+      const { profile: existingProfileByEmail } = await findPrimaryProfileByEmail(
+        adminClient,
+        normalizedEmail,
+        "id, email, nama_lengkap, username"
+      );
+      if (existingProfileByEmail) {
+        return {
+          success: false,
+          message:
+            "Email ini sudah terdaftar pada akun lain. Silakan masuk melalui halaman Login atau gunakan fitur Lupa Kata Sandi.",
+        };
+      }
+    } catch (precheckErr) {
+      console.warn("Pre-check duplikasi email registrasi note:", precheckErr);
+    }
+
     // Panggil Supabase Auth SignUp di dalam try-catch
     const { data: authData, error: authError } = await supabase.auth.signUp({
-      email,
+      email: normalizedEmail,
       password,
       options: {
         data: {
@@ -112,13 +134,22 @@ export async function registerUser(
     // Jika user berhasil dibuat, sinkronkan profil pengguna menggunakan adminClient
     if (authData.user) {
       try {
-        const isSuper = checkIsSuperAdmin({ email, nama_lengkap: namaLengkap, id: authData.user.id });
-        const adminClient = createAdminClient() || supabase;
+        const isSuper = checkIsSuperAdmin({
+          email: normalizedEmail,
+          nama_lengkap: namaLengkap,
+          id: authData.user.id,
+        });
+        const { data: existingOwnProfile } = await adminClient
+          .from("profiles")
+          .select("id, nama_lengkap")
+          .eq("id", authData.user.id)
+          .maybeSingle();
+
         await adminClient.from("profiles").upsert(
           {
             id: authData.user.id,
-            nama_lengkap: namaLengkap,
-            email: email,
+            nama_lengkap: existingOwnProfile?.nama_lengkap || namaLengkap,
+            email: normalizedEmail,
             is_super_admin: isSuper,
             updated_at: new Date().toISOString(),
           },
@@ -209,6 +240,7 @@ export async function loginUser(
     }
 
     const { email, password } = validationResult.data;
+    const normalizedEmail = normalizeEmail(email);
 
     let supabase;
     try {
@@ -221,9 +253,9 @@ export async function loginUser(
     }
 
     let authUserId: string | null = null;
-    let authUserEmail = email;
+    let authUserEmail = normalizedEmail;
     let authUserName = "";
-    const isGmailUser = email.endsWith("@gmail.com");
+    const isGmailUser = normalizedEmail.endsWith("@gmail.com");
 
     const adminClient = createAdminClient() || supabase;
 
@@ -231,22 +263,22 @@ export async function loginUser(
     if (password && password.trim().length > 0) {
       const { data: authData, error: signInError } =
         await supabase.auth.signInWithPassword({
-          email,
+          email: normalizedEmail,
           password,
         });
 
       if (!signInError && authData?.user) {
         authUserId = authData.user.id;
-        authUserEmail = authData.user.email || email;
+        authUserEmail = normalizeEmail(authData.user.email || normalizedEmail);
         authUserName = authData.user.user_metadata?.nama_lengkap || "";
       } else {
         // Jika password salah / invalid, tetapi pengguna adalah akun Gmail atau sudah ada di profiles,
         // alihkan secara otomatis ke Direct Passwordless Login agar user tidak tertahan password lama
-        const { data: profCheck } = await adminClient
-          .from("profiles")
-          .select("id, nama_lengkap, email")
-          .ilike("email", email)
-          .maybeSingle();
+        const { profile: profCheck } = await findPrimaryProfileByEmail(
+          adminClient,
+          normalizedEmail,
+          "id, nama_lengkap, email, username, avatar_url, created_at"
+        );
 
         if (!isGmailUser && !profCheck) {
           let errorMessage = "Email atau kata sandi yang Anda masukkan salah.";
@@ -275,12 +307,12 @@ export async function loginUser(
 
     // Jika belum login (karena password tidak diisi atau password lama tidak cocok tapi email terdaftar/Gmail)
     if (!authUserId) {
-      // 1. Cek apakah pengguna sudah memiliki data di public.profiles
-      const { data: existingProfile } = await adminClient
-        .from("profiles")
-        .select("id, nama_lengkap, email, is_super_admin, is_admin_pusat")
-        .ilike("email", email)
-        .maybeSingle();
+      // 1. Cek apakah pengguna sudah memiliki data di public.profiles (aman terhadap wildcard _ & duplikasi lama)
+      const { profile: existingProfile } = await findPrimaryProfileByEmail(
+        adminClient,
+        normalizedEmail,
+        "id, nama_lengkap, email, username, avatar_url, is_super_admin, is_admin_pusat, created_at"
+      );
 
       // Jika bukan Gmail dan belum pernah terdaftar di profiles, minta masukkan password
       if (!isGmailUser && !existingProfile) {
@@ -293,19 +325,20 @@ export async function loginUser(
 
       const displayName =
         existingProfile?.nama_lengkap ||
-        email.split("@")[0].replace(/[._-]/g, " ");
+        normalizedEmail.split("@")[0].replace(/[._-]/g, " ");
 
       // 2. Coba generate link login terlebih dahulu
       let linkRes = await adminClient.auth.admin.generateLink({
         type: "magiclink",
-        email: email.toLowerCase(),
+        email: normalizedEmail,
       });
 
-      // 3. Jika belum terdaftar di auth.users, buat akun auth secara otomatis
+      // 3. Jika belum terdaftar di auth.users, buat akun auth dengan ID yang konsisten
+      //    Hindari membuat akun auth baru tanpa ID jika createUser gagal karena sudah ada/konflik
       if (linkRes.error || !linkRes.data?.properties?.hashed_token) {
         try {
           const createPayload: any = {
-            email: email.toLowerCase(),
+            email: normalizedEmail,
             email_confirm: true,
             user_metadata: {
               nama_lengkap: displayName,
@@ -319,14 +352,8 @@ export async function loginUser(
           const { error: createAuthErr } =
             await adminClient.auth.admin.createUser(createPayload);
 
-          if (createAuthErr && !createAuthErr.message?.includes("already")) {
-            await adminClient.auth.admin.createUser({
-              email: email.toLowerCase(),
-              email_confirm: true,
-              user_metadata: {
-                nama_lengkap: displayName,
-              },
-            });
+          if (createAuthErr) {
+            console.warn("Auto-create auth user note:", createAuthErr.message);
           }
         } catch (createErr: any) {
           console.warn("Auto-create auth user note:", createErr);
@@ -335,7 +362,7 @@ export async function loginUser(
         // Generate ulang magic link token
         linkRes = await adminClient.auth.admin.generateLink({
           type: "magiclink",
-          email: email.toLowerCase(),
+          email: normalizedEmail,
         });
       }
 
@@ -377,24 +404,44 @@ export async function loginUser(
       }
 
       authUserId = verifyData.user.id;
-      authUserEmail = verifyData.user.email || email;
+      authUserEmail = normalizeEmail(verifyData.user.email || normalizedEmail);
       authUserName = displayName;
 
-      // Sinkronkan ke public.profiles
+      // Sinkronkan ke public.profiles tanpa menimpa nama pengguna yang sudah tersimpan
       try {
+        const { data: existingById } = await adminClient
+          .from("profiles")
+          .select("id, nama_lengkap, is_admin_pusat")
+          .eq("id", authUserId)
+          .maybeSingle();
+
+        if (existingProfile && existingProfile.id !== authUserId) {
+          console.warn(
+            `[Audit Profil] Auth ID (${authUserId}) berbeda dengan Profile ID (${existingProfile.id}) untuk email ${normalizedEmail}.`
+          );
+        }
+
+        const resolvedName =
+          existingById?.nama_lengkap ||
+          existingProfile?.nama_lengkap ||
+          displayName;
+
         const isSuper = checkIsSuperAdmin({
-          email,
-          nama_lengkap: displayName,
+          email: normalizedEmail,
+          nama_lengkap: resolvedName,
           id: authUserId,
         });
 
         await adminClient.from("profiles").upsert(
           {
             id: authUserId,
-            nama_lengkap: displayName,
-            email: email.toLowerCase(),
+            nama_lengkap: resolvedName,
+            email: normalizedEmail,
             is_super_admin: isSuper,
-            is_admin_pusat: existingProfile?.is_admin_pusat || email.toLowerCase().includes("jarimas.id"),
+            is_admin_pusat:
+              existingById?.is_admin_pusat ||
+              existingProfile?.is_admin_pusat ||
+              normalizedEmail.includes("jarimas.id"),
             updated_at: new Date().toISOString(),
           },
           { onConflict: "id" }
@@ -521,7 +568,7 @@ export async function loginWithGoogleOneTap(
       return { success: false, message: "Gagal memproses token autentikasi Google." };
     }
 
-    const googleEmail = (payload.email as string)?.trim().toLowerCase();
+    const googleEmail = normalizeEmail(payload.email as string);
     const isEmailVerified = Boolean(payload.email_verified);
     const googleName =
       (payload.name as string)?.trim() ||
@@ -544,18 +591,12 @@ export async function loginWithGoogleOneTap(
 
     const adminClient = createAdminClient() || supabase;
 
-    // 1. Cek apakah pengguna sudah ada di auth.users
-    const { data: userList } = await adminClient.auth.admin.listUsers();
-    let authUser = userList?.users?.find(
-      (u) => u.email?.toLowerCase() === googleEmail
+    // 1. Cek apakah ada profil yang sudah terdaftar untuk email ini
+    const { profile: existingProfile } = await findPrimaryProfileByEmail(
+      adminClient,
+      googleEmail,
+      "id, nama_lengkap, email, avatar_url, username, is_super_admin, is_admin_pusat, created_at"
     );
-
-    // 2. Cek apakah ada profil lama
-    const { data: existingProfile } = await adminClient
-      .from("profiles")
-      .select("id, nama_lengkap, email, avatar_url, is_super_admin, is_admin_pusat")
-      .ilike("email", googleEmail)
-      .maybeSingle();
 
     // 2. Generate Magic Link Token terlebih dahulu
     let linkRes = await adminClient.auth.admin.generateLink({
@@ -563,15 +604,15 @@ export async function loginWithGoogleOneTap(
       email: googleEmail,
     });
 
-    // 3. Jika belum terdaftar di auth.users, buat akun auth secara otomatis
+    // 3. Jika belum terdaftar di auth.users, buat akun auth dengan ID konsisten tanpa fallback ganda tanpa ID
     if (linkRes.error || !linkRes.data?.properties?.hashed_token) {
       try {
         const createPayload: any = {
           email: googleEmail,
           email_confirm: true,
           user_metadata: {
-            nama_lengkap: googleName,
-            avatar_url: googlePicture,
+            nama_lengkap: existingProfile?.nama_lengkap || googleName,
+            avatar_url: existingProfile?.avatar_url || googlePicture,
           },
         };
 
@@ -582,15 +623,8 @@ export async function loginWithGoogleOneTap(
         const { error: createErr } =
           await adminClient.auth.admin.createUser(createPayload);
 
-        if (createErr && !createErr.message?.includes("already")) {
-          await adminClient.auth.admin.createUser({
-            email: googleEmail,
-            email_confirm: true,
-            user_metadata: {
-              nama_lengkap: googleName,
-              avatar_url: googlePicture,
-            },
-          });
+        if (createErr) {
+          console.warn("Google auto-create note:", createErr.message);
         }
       } catch (cErr) {
         console.warn("Google auto-create note:", cErr);
@@ -637,23 +671,43 @@ export async function loginWithGoogleOneTap(
     }
 
     const activeUserId = verifyData.user.id;
+    let resolvedGreetingName = googleName;
 
-    // 5. Sinkronkan profil pengguna di public.profiles
+    // 5. Sinkronkan profil pengguna di public.profiles tanpa menimpa nama/username existing
     try {
+      const { data: existingById } = await adminClient
+        .from("profiles")
+        .select("id, nama_lengkap, avatar_url, is_admin_pusat")
+        .eq("id", activeUserId)
+        .maybeSingle();
+
+      if (existingProfile && existingProfile.id !== activeUserId) {
+        console.warn(
+          `[Audit Profil] Google One Tap Auth ID (${activeUserId}) berbeda dengan Profile ID (${existingProfile.id}) untuk email ${googleEmail}.`
+        );
+      }
+
+      resolvedGreetingName =
+        existingById?.nama_lengkap || existingProfile?.nama_lengkap || googleName;
+
       const isSuper = checkIsSuperAdmin({
         email: googleEmail,
-        nama_lengkap: googleName,
+        nama_lengkap: resolvedGreetingName,
         id: activeUserId,
       });
 
       await adminClient.from("profiles").upsert(
         {
           id: activeUserId,
-          nama_lengkap: existingProfile?.nama_lengkap || googleName,
+          nama_lengkap: resolvedGreetingName,
           email: googleEmail,
-          avatar_url: existingProfile?.avatar_url || googlePicture,
+          avatar_url:
+            existingById?.avatar_url || existingProfile?.avatar_url || googlePicture,
           is_super_admin: isSuper,
-          is_admin_pusat: existingProfile?.is_admin_pusat || googleEmail.includes("jarimas.id"),
+          is_admin_pusat:
+            existingById?.is_admin_pusat ||
+            existingProfile?.is_admin_pusat ||
+            googleEmail.includes("jarimas.id"),
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" }
@@ -664,7 +718,7 @@ export async function loginWithGoogleOneTap(
 
     // Kirim salam pembuka Jarimas
     try {
-      await sendJarimasWelcomeGreeting(activeUserId, googleName);
+      await sendJarimasWelcomeGreeting(activeUserId, resolvedGreetingName);
     } catch {}
 
     revalidatePath("/", "layout");

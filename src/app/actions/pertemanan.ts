@@ -449,6 +449,7 @@ export async function getRegisteredUsers(params?: {
       const q = params.searchQuery.toLowerCase().trim();
       mappedUsers = mappedUsers.filter((u) => {
         const matchName = u.nama_lengkap.toLowerCase().includes(q);
+        const matchUsername = u.username?.toLowerCase().includes(q);
         const matchEmail = u.email?.toLowerCase().includes(q);
         const matchCommunity = u.komunitas_list?.some(
           (c) =>
@@ -457,7 +458,7 @@ export async function getRegisteredUsers(params?: {
             c.kecamatan?.toLowerCase().includes(q) ||
             c.kelurahan?.toLowerCase().includes(q)
         );
-        return matchName || matchEmail || matchCommunity;
+        return matchName || matchUsername || matchEmail || matchCommunity;
       });
     }
 

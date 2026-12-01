@@ -414,6 +414,11 @@ export function RegisteredUsersSection({
                           )}
                         </div>
 
+                        {userItem.username && (
+                          <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono font-semibold block truncate">
+                            @{userItem.username}
+                          </span>
+                        )}
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
                           Bergabung{" "}
                           {new Date(userItem.created_at).toLocaleDateString("id-ID", {

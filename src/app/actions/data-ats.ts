@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { DataAtsSchema } from "@/lib/zod-schemas";
-import { toValidUUID, isSuperAdmin as checkIsSuperAdmin, isAdminPusat as checkIsAdminPusat, isSuperOrAdminPusat, isRoleAdmin, maskNama } from "@/lib/utils";
+import { toValidUUID, isSuperAdmin as checkIsSuperAdmin, isAdminPusat as checkIsAdminPusat, isSuperOrAdminPusat, isRoleAdmin, maskNama, normalizeEmail } from "@/lib/utils";
 import { toValidKomunitasUUID } from "@/lib/community-slugs";
 import {
   normalizeKeinginanSekolah,
@@ -275,7 +275,7 @@ export async function createDataAts(formData: FormData): Promise<{
       await supabase.from("profiles").upsert({
         id: user.id,
         nama_lengkap: user.user_metadata?.nama_lengkap || user.user_metadata?.name || user.email?.split("@")[0] || "Pengguna",
-        email: user.email,
+        email: normalizeEmail(user.email),
         updated_at: new Date().toISOString(),
       });
     }

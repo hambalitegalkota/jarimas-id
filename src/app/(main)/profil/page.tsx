@@ -29,6 +29,7 @@ import {
   toValidUUID,
   isSuperAdmin as checkIsSuperAdmin,
   isAdminPusat as checkIsAdminPusat,
+  normalizeEmail,
 } from "@/lib/utils";
 import { extractKomunitasMetadata, getUserAdminInfo } from "@/lib/admin-helpers";
 import { getWargaHierarchyChain, findKecamatanByKelurahan, slugify, findOrGenerateKomunitasSeed } from "@/lib/constants/tegal-data";
@@ -163,7 +164,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         {
           id: user.id,
           nama_lengkap: namaLengkap,
-          email: userEmail,
+          email: normalizeEmail(userEmail),
           is_super_admin: true,
           is_admin_pusat: false,
           updated_at: new Date().toISOString(),

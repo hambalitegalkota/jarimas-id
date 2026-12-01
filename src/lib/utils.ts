@@ -6,6 +6,27 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
+ * Normalisasi alamat email (trim + lowercase) untuk konsistensi pencocokan & penyimpanan.
+ */
+export function normalizeEmail(email?: string | null): string {
+  return (email || "").trim().toLowerCase();
+}
+
+/**
+ * Normalisasi username (trim, lowercase, tanpa awalan @).
+ */
+export function normalizeUsername(username?: string | null): string {
+  return (username || "").trim().toLowerCase().replace(/^@+/, "");
+}
+
+/**
+ * Escape karakter wildcard SQL LIKE (% dan _ dan \) sebelum dipass ke .ilike().
+ */
+export function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+/**
  * Convert any string identifier (e.g. "kom-posyandu-1", "kom-warga-1") into a valid, deterministic UUID format.
  * If the input is already a valid UUID, returns it normalized in lowercase.
  */

@@ -880,6 +880,11 @@ export function SuperAdminWargaMonitoringTool({
                           </div>
 
                           <div className="space-y-0.5 text-xs text-muted-foreground">
+                            {userItem.username && (
+                              <div className="truncate font-mono text-[11px] font-semibold text-primary">
+                                @{userItem.username}
+                              </div>
+                            )}
                             {userItem.email && (
                               <div className="flex items-center gap-1.5 truncate">
                                 <Mail className="h-3 w-3 shrink-0 text-muted-foreground" />

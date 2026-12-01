@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { KabarSchema, KomentarSchema } from "@/lib/zod-schemas";
-import { toValidUUID, isSuperOrAdminPusat } from "@/lib/utils";
+import { toValidUUID, isSuperOrAdminPusat, normalizeEmail } from "@/lib/utils";
 import { isTheOrbitSixtyCommunity } from "@/lib/admin-helpers";
 import type {
   KabarItem,
@@ -414,7 +414,7 @@ export async function createKabar(formData: FormData): Promise<{
         {
           id: user.id,
           nama_lengkap: fallbackName,
-          email: user.email,
+          email: normalizeEmail(user.email),
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" }
@@ -530,7 +530,7 @@ export async function toggleReaksiKabar(
         {
           id: user.id,
           nama_lengkap: fallbackName,
-          email: user.email,
+          email: normalizeEmail(user.email),
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" }
@@ -716,7 +716,7 @@ export async function addKomentarKabar(
         {
           id: user.id,
           nama_lengkap: profileName,
-          email: user.email,
+          email: normalizeEmail(user.email),
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" }
