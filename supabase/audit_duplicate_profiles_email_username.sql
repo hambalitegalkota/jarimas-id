@@ -47,8 +47,7 @@ SELECT
   (SELECT COUNT(*) FROM public.anggota_komunitas ak WHERE ak.user_id = np.id) AS jml_komunitas,
   (SELECT COUNT(*) FROM public.kabar_jarimas kj WHERE kj.user_id = np.id) AS jml_kabar,
   (SELECT COUNT(*) FROM public.pesan_pribadi pp WHERE pp.sender_id = np.id OR pp.receiver_id = np.id) AS jml_pesan_pribadi,
-  (SELECT COUNT(*) FROM public.pesan_grup pg WHERE pg.user_id = np.id) AS jml_pesan_grup,
-  (SELECT COUNT(*) FROM public.laporan_kader_spm lk WHERE lk.user_id = np.id) AS jml_laporan_spm
+  (SELECT COUNT(*) FROM public.pesan_grup pg WHERE pg.user_id = np.id) AS jml_pesan_grup
 FROM normalized_profiles np
 JOIN duplicate_emails de ON de.norm_email = np.norm_email
 ORDER BY np.norm_email ASC, np.created_at ASC;
