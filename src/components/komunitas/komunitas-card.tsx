@@ -15,6 +15,8 @@ import {
   BookOpen,
   Home,
   AlertTriangle,
+  Baby,
+  GraduationCap,
 } from "lucide-react";
 import { JoinKomunitasModal } from "@/components/komunitas/join-komunitas-modal";
 import { WargaOnboardingModal } from "@/components/komunitas/warga-onboarding-modal";
@@ -204,17 +206,41 @@ export function KomunitasCard({
                         : "Tingkat Kota Tegal"}
                     </span>
                   </span>
+
+                  {isPosyandu && (
+                    <>
+                      <span className="text-muted-foreground/40 hidden xs:inline">•</span>
+                      <span
+                        title="Jumlah Anggota yang telah bergabung di Komunitas Posyandu ini"
+                        className="inline-flex items-center gap-1 rounded-md bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300 font-semibold px-2 py-0.5 text-[11px] border border-sky-200 dark:border-sky-800 shadow-2xs"
+                      >
+                        <Users className="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <span>{komunitas.jumlah_anggota ?? 0} Anggota</span>
+                      </span>
+                      <span
+                        title="Jumlah Anak Usia Dini (0 - 6 Tahun) di wilayah Posyandu ini"
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-300 font-semibold px-2 py-0.5 text-[11px] border border-teal-200 dark:border-teal-800 shadow-2xs"
+                      >
+                        <Baby className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
+                        <span>{komunitas.jumlah_anak_0_6 ?? 0} Anak (0-6 Thn)</span>
+                      </span>
+                      <span
+                        title="Jumlah Anak Tidak Sekolah (ATS) di wilayah Posyandu ini"
+                        className="inline-flex items-center gap-1 rounded-md bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300 font-semibold px-2 py-0.5 text-[11px] border border-rose-200 dark:border-rose-800 shadow-2xs"
+                      >
+                        <GraduationCap className="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" />
+                        <span>{komunitas.jumlah_ats ?? 0} ATS</span>
+                      </span>
+                    </>
+                  )}
                 </>
               )}
 
               {isPosyandu && !isBerjenjang && (
                 <>
-                  <span className="text-muted-foreground/40 hidden xs:inline">•</span>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-300 font-bold px-1.5 py-0.5 text-[10px] border border-teal-200 dark:border-teal-800 shadow-2xs">
-                    Posyandu 6 SPM
-                  </span>
                   {coverage && (
                     <>
+                      <span className="text-muted-foreground/40 hidden xs:inline">•</span>
                       {coverage.isMapped ? (
                         <span
                           title="Cakupan sinkronisasi wilayah Posyandu"
@@ -234,6 +260,29 @@ export function KomunitasCard({
                       )}
                     </>
                   )}
+
+                  <span className="text-muted-foreground/40 hidden xs:inline">•</span>
+                  <span
+                    title="Jumlah Anggota yang telah bergabung di Komunitas Posyandu ini"
+                    className="inline-flex items-center gap-1 rounded-md bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300 font-semibold px-2 py-0.5 text-[11px] border border-sky-200 dark:border-sky-800 shadow-2xs"
+                  >
+                    <Users className="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <span>{komunitas.jumlah_anggota ?? 0} Anggota</span>
+                  </span>
+                  <span
+                    title="Jumlah Anak Usia Dini (0 - 6 Tahun) di wilayah Posyandu ini"
+                    className="inline-flex items-center gap-1 rounded-md bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-300 font-semibold px-2 py-0.5 text-[11px] border border-teal-200 dark:border-teal-800 shadow-2xs"
+                  >
+                    <Baby className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
+                    <span>{komunitas.jumlah_anak_0_6 ?? 0} Anak (0-6 Thn)</span>
+                  </span>
+                  <span
+                    title="Jumlah Anak Tidak Sekolah (ATS) di wilayah Posyandu ini"
+                    className="inline-flex items-center gap-1 rounded-md bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300 font-semibold px-2 py-0.5 text-[11px] border border-rose-200 dark:border-rose-800 shadow-2xs"
+                  >
+                    <GraduationCap className="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" />
+                    <span>{komunitas.jumlah_ats ?? 0} ATS</span>
+                  </span>
                 </>
               )}
             </div>

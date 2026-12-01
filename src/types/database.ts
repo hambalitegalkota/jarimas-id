@@ -220,6 +220,8 @@ export interface WargaHierarchyAdmins {
 
 export interface KomunitasWithMembership extends Komunitas {
   jumlah_anggota: number;
+  jumlah_anak_0_6?: number;
+  jumlah_ats?: number;
   hasAdmin?: boolean;
   adminName?: string | null;
   adminRole?: string | null;

@@ -36,7 +36,8 @@ export function BottomNav() {
       label: "Komunitas",
       href: "/komunitas",
       icon: Users,
-      isActive: (pathname: string) => pathname.startsWith("/komunitas"),
+      isActive: (pathname: string) =>
+        pathname.startsWith("/komunitas") || pathname.startsWith("/kotategal"),
     },
     ...(SHOW_MARKET_FEATURE
       ? [

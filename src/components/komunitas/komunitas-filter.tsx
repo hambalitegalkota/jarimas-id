@@ -14,6 +14,7 @@ import {
   GraduationCap,
   BookOpen,
   Sparkles,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   DAFTAR_KECAMATAN_TEGAL,
@@ -39,6 +40,7 @@ interface KomunitasFilterProps {
   currentRw?: string;
   currentRt?: string;
   currentBentuk?: string;
+  currentSort?: string;
   kecamatanStats?: KecamatanCommunityStat[];
   userCommunities?: UserJoinedCommunity[];
   isLoggedIn?: boolean;
@@ -52,6 +54,7 @@ export function KomunitasFilter({
   currentRw = "semua",
   currentRt = "semua",
   currentBentuk = "semua",
+  currentSort = "nama_asc",
   kecamatanStats = [],
   userCommunities = [],
   isLoggedIn = false,
@@ -236,6 +239,19 @@ export function KomunitasFilter({
     });
   };
 
+  const activeSort = searchParams.get("sort") || currentSort || "nama_asc";
+
+  const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    updateUrlParams((params) => {
+      if (val && val !== "nama_asc") {
+        params.set("sort", val);
+      } else {
+        params.delete("sort");
+      }
+    });
+  };
+
   const handleReset = () => {
     setSearchValue("");
     if (debounceTimerRef.current) {
@@ -248,6 +264,7 @@ export function KomunitasFilter({
       params.delete("kelurahan");
       params.delete("rw");
       params.delete("rt");
+      params.delete("sort");
     });
   };
 
@@ -259,12 +276,13 @@ export function KomunitasFilter({
     currentKecamatan !== "semua" ||
     currentKelurahan !== "semua" ||
     ((isPaudTab || isPkbmTab) && currentBentuk !== "semua") ||
-    (isWargaKita && (currentRw !== "semua" || currentRt !== "semua"));
+    (isWargaKita && (currentRw !== "semua" || currentRt !== "semua")) ||
+    (activeTab === "posyandu" && activeSort !== "nama_asc");
 
   const searchPlaceholder = isWargaKita
     ? "Cari nama komunitas wilayah, kelurahan, atau jalan..."
     : activeTab === "posyandu"
-    ? "Cari nama Posyandu 6 SPM atau kelurahan..."
+    ? "Cari nama Posyandu atau kelurahan..."
     : isPkbmTab
     ? "Cari nama PKBM, SKB, atau kelurahan..."
     : "Cari nama PAUD, KB, TK, SPS, RA, TPA...";
@@ -431,7 +449,7 @@ export function KomunitasFilter({
             "grid gap-2.5 sm:gap-3",
             isWargaKita
               ? "grid-cols-2 sm:grid-cols-4"
-              : isPaudTab || isPkbmTab
+              : isPaudTab || isPkbmTab || activeTab === "posyandu"
               ? "grid-cols-1 sm:grid-cols-3"
               : "grid-cols-1 sm:grid-cols-2"
           )}
@@ -540,6 +558,30 @@ export function KomunitasFilter({
               </select>
             </div>
           </div>
+
+          {/* Urutkan Posyandu (Khusus Tab Posyandu) */}
+          {activeTab === "posyandu" && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                <ArrowUpDown className="h-3 w-3 text-primary" />
+                <span>Urutkan Posyandu</span>
+              </label>
+              <div className="relative">
+                <select
+                  value={activeSort}
+                  onChange={handleSortChange}
+                  disabled={isPending}
+                  className="w-full min-h-[42px] h-10 rounded-lg border border-border bg-background px-3 text-xs sm:text-sm font-medium text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 disabled:opacity-60 cursor-pointer"
+                >
+                  <option value="nama_asc">Nama Posyandu (A - Z)</option>
+                  <option value="rw_asc">Nomor RW (Terkecil - Terbesar)</option>
+                  <option value="anggota_desc">Jumlah Anggota (Terbanyak)</option>
+                  <option value="anak_desc">Jumlah Anak 0 - 6 Thn (Terbanyak)</option>
+                  <option value="ats_desc">Jumlah ATS (Terbanyak)</option>
+                </select>
+              </div>
+            </div>
+          )}
 
           {/* Filter RW (Hanya untuk Warga Kita) */}
           {isWargaKita && (

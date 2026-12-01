@@ -126,9 +126,9 @@ export default async function KomunitasDetailPage({
     rekapAtsAuthAccess,
     berjenjangSummaryRes,
   ] = await Promise.all([
-    getAnggotaKomunitas(id),
+    getAnggotaKomunitas(komunitas.id),
     canShowDataAnak
-      ? getDataAnakByKomunitas(id, {
+      ? getDataAnakByKomunitas(komunitas.id, {
           countOnly: false,
           preloadedKomunitas: komunitas,
           isAdminOrKader,
@@ -148,7 +148,7 @@ export default async function KomunitasDetailPage({
           userRole: "Pengunjung",
         }),
     canShowDataAts && !isRekapOnlyTier
-      ? getDataAtsByKomunitas(id, {
+      ? getDataAtsByKomunitas(komunitas.id, {
           preloadedKomunitas: komunitas,
           isAdminOrKader,
         })
@@ -161,16 +161,16 @@ export default async function KomunitasDetailPage({
         }),
     getKabarFeed({ filterVisibilitas: "semua", limit: 20 }),
     needsCityRekap ? getRekapDataAnakUsiaDiniAction() : Promise.resolve({ data: null }),
-    currentUserId ? checkCanManageKomunitasAdminsAction(id) : Promise.resolve(false),
+    currentUserId ? checkCanManageKomunitasAdminsAction(komunitas.id) : Promise.resolve(false),
     needsAtsRekap ? getRekapDataAtsAction() : Promise.resolve({ data: null }),
     needsAtsRekap ? checkUserRekapAdminAccess() : Promise.resolve({ canAccess: false, userPeran: undefined }),
-    isBerjenjang ? getKomunitasBerjenjangMemberSummary(id) : Promise.resolve(null),
+    isBerjenjang ? getKomunitasBerjenjangMemberSummary(komunitas.id) : Promise.resolve(null),
   ]);
 
   const canAssignAdmin = hasRootAccess ? true : Boolean(canManageAdminsRes);
   const dataAnakList = dataAnakRes?.data || [];
   const dataAtsList = dataAtsRes?.data || [];
-  const dbKomunitasId = toValidUUID(id);
+  const dbKomunitasId = toValidUUID(komunitas.id);
   const cleanNama = (komunitas.nama || "").toLowerCase().trim();
   const isOrbitSixty = isTheOrbitSixtyCommunity(komunitas);
   const isApprovedMember = komunitas.currentUserMembership?.status === "approved";
@@ -180,8 +180,12 @@ export default async function KomunitasDetailPage({
     isOrbitSixty && !canViewOrbitSixtyKabar
       ? []
       : (allKabar || []).filter((k) => {
-          // 1. Cocok langsung dengan ID komunitas
-          if (k.komunitas_id === id || k.komunitas_id === dbKomunitasId) {
+          // 1. Cocok langsung dengan ID komunitas atau UUID
+          if (
+            k.komunitas_id === id ||
+            k.komunitas_id === komunitas.id ||
+            k.komunitas_id === dbKomunitasId
+          ) {
             return true;
           }
           // 2. Konten secara spesifik menyebutkan nama komunitas

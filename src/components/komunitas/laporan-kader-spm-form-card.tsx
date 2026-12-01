@@ -364,7 +364,23 @@ export function LaporanKaderSpmFormCard({
 
   // Hanya Admin / Pengurus dan Kader Komunitas Posyandu yang bersangkutan yang dapat melihat & menginput
   if (!currentUserId || !isAdminOrKader) {
-    return null;
+    return (
+      <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 text-center max-w-xl mx-auto space-y-4 my-6 shadow-xs">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shadow-xs">
+          <FileText className="h-7 w-7" />
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-base font-bold text-foreground">
+            Laporan Kader 6 Bidang SPM
+          </h3>
+          <p className="text-xs text-muted-foreground leading-relaxed max-w-md mx-auto">
+            {!currentUserId
+              ? "Silakan masuk ke akun Anda untuk melihat dan mengisi Laporan Kader 6 SPM di Posyandu ini."
+              : "Halaman pelaporan ini khusus untuk Kader dan Pengurus Posyandu terdaftar. Pastikan Anda telah bergabung sebagai Kader di Posyandu ini."}
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (

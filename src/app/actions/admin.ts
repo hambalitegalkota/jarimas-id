@@ -628,6 +628,7 @@ export async function approveMemberRole(anggotaId: string): Promise<{
     revalidatePath(`/komunitas/${toValidUUID(memberTarget.komunitas_id)}`);
     revalidatePath(`/komunitas/${memberTarget.komunitas_id}/anggota`);
     revalidatePath("/admin");
+    revalidatePath("/admin/verifikasi");
     revalidatePath("/admin/approval");
 
     return {
@@ -805,6 +806,7 @@ export async function rejectMemberRole(anggotaId: string): Promise<{
     revalidatePath(`/komunitas/${memberTarget.komunitas_id}`);
     revalidatePath(`/komunitas/${memberTarget.komunitas_id}/anggota`);
     revalidatePath("/admin");
+    revalidatePath("/admin/verifikasi");
 
     return {
       success: true,

@@ -100,8 +100,13 @@ export async function createLaporanKaderSpmAction(
         const isTargetKom =
           m.komunitas_id === dbKomunitasId ||
           m.komunitas_id === payload.komunitasId;
-        const isAdminRole = isRoleAdmin(m.peran);
-        return (isTargetKom && isAdminRole) || isAdminRole;
+        const peranLower = (m.peran || "").toLowerCase().trim();
+        const isKaderOrAdmin =
+          isRoleAdmin(m.peran) ||
+          peranLower.includes("kader") ||
+          peranLower.includes("pengurus") ||
+          peranLower.includes("anggota");
+        return (isTargetKom && isKaderOrAdmin) || isRoleAdmin(m.peran);
       });
 
       if (!hasAccess) {

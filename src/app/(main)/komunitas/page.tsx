@@ -34,6 +34,7 @@ interface KomunitasPageProps {
     rw?: string;
     rt?: string;
     bentuk?: string;
+    sort?: string;
     page?: string;
   }>;
 }
@@ -51,6 +52,7 @@ export default async function KomunitasPage({
   const currentBentuk = isEducationalTab ? resolvedParams.bentuk || "semua" : "semua";
   const currentRw = currentTab === "warga_kita" ? resolvedParams.rw || "semua" : "semua";
   const currentRt = currentTab === "warga_kita" ? resolvedParams.rt || "semua" : "semua";
+  const currentSort = resolvedParams.sort || "nama_asc";
   const currentPage = Math.max(1, Number(resolvedParams.page) || 1);
   const pageSize = 20;
 
@@ -60,7 +62,8 @@ export default async function KomunitasPage({
     currentKecamatan !== "semua" ||
     currentKelurahan !== "semua" ||
     (isEducationalTab && currentBentuk !== "semua") ||
-    (currentTab === "warga_kita" && (currentRw !== "semua" || currentRt !== "semua"))
+    (currentTab === "warga_kita" && (currentRw !== "semua" || currentRt !== "semua")) ||
+    (currentTab === "posyandu" && currentSort !== "nama_asc")
   );
 
   let listKomunitas: any[] = [];
@@ -100,6 +103,7 @@ export default async function KomunitasPage({
       rw: currentRw,
       rt: currentRt,
       bentuk: currentBentuk,
+      sort: currentSort,
       searchQuery: currentSearch,
       page: currentPage,
       limit: pageSize,
@@ -124,6 +128,9 @@ export default async function KomunitasPage({
     if (currentTab === "warga_kita") {
       if (currentRw !== "semua") params.set("rw", currentRw);
       if (currentRt !== "semua") params.set("rt", currentRt);
+    }
+    if (currentTab === "posyandu" && currentSort && currentSort !== "nama_asc") {
+      params.set("sort", currentSort);
     }
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
@@ -313,6 +320,7 @@ export default async function KomunitasPage({
             currentRw={currentRw}
             currentRt={currentRt}
             currentBentuk={currentBentuk}
+            currentSort={currentSort}
             kecamatanStats={kecamatanStats}
             userCommunities={userCommunities}
             isLoggedIn={isLoggedIn}

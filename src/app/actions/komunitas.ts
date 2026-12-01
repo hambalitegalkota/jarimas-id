@@ -78,6 +78,9 @@ import {
   isValidCabawanRtRw,
   isValidSumurpanggangRtRw,
   resolveJenisInstitusi,
+  normalizeRtRwNum,
+  parseDataAnakDetails,
+  isDataAtsRecord,
 } from "@/lib/data-anak-helpers";
 import {
   toValidUUID,
@@ -217,6 +220,7 @@ export interface GetKomunitasListParams {
   rw?: string;
   rt?: string;
   bentuk?: string;
+  sort?: string;
   searchQuery?: string;
   page?: number;
   limit?: number;
@@ -395,6 +399,186 @@ function isInvalidWargaCommunity(item: { id?: string | null; kelurahan?: string 
   }
 
   return false;
+}
+
+export interface PosyanduMetricsItem {
+  anggota: number;
+  anak0_6: number;
+  ats: number;
+}
+
+let cachedPosyanduMetricsStore: {
+  timestamp: number;
+  cacheKey: string;
+  data: Record<string, PosyanduMetricsItem>;
+}[] = [];
+const POSYANDU_METRICS_TTL_MS = 5 * 60 * 1000; // 5 menit
+
+function parseRwNumber(rwStr?: string | null): number {
+  if (!rwStr) return 999;
+  const match = String(rwStr).match(/\b0*(\d+)\b/);
+  return match ? parseInt(match[1], 10) : 999;
+}
+
+export async function getPosyanduMetricsMap(
+  candidateList: any[],
+  kecamatan?: string,
+  kelurahan?: string
+): Promise<Record<string, PosyanduMetricsItem>> {
+  const cacheKey = `${kecamatan || "semua"}_${kelurahan || "semua"}`.toLowerCase().trim();
+  const now = Date.now();
+  const foundCache = cachedPosyanduMetricsStore.find(
+    (c) => c.cacheKey === cacheKey && now - c.timestamp < POSYANDU_METRICS_TTL_MS
+  );
+  if (foundCache) {
+    return foundCache.data;
+  }
+
+  const result: Record<string, PosyanduMetricsItem> = {};
+  candidateList.forEach((pos) => {
+    const vId = toValidUUID(pos.id);
+    result[pos.id] = { anggota: 0, anak0_6: 0, ats: 0 };
+    if (vId) result[vId] = result[pos.id];
+  });
+
+  try {
+    const supabase = await createClient();
+
+    // 1. Ambil jumlah anggota approved untuk kandidat posyandu
+    const candidateIds = Array.from(
+      new Set(candidateList.flatMap((p) => [p.id, toValidUUID(p.id)]).filter(Boolean))
+    );
+
+    if (candidateIds.length > 0) {
+      const idChunks: string[][] = [];
+      for (let i = 0; i < candidateIds.length; i += 80) {
+        idChunks.push(candidateIds.slice(i, i + 80));
+      }
+
+      await Promise.all(
+        idChunks.map(async (chunk) => {
+          const { data: memberRows } = await supabase
+            .from("anggota_komunitas")
+            .select("komunitas_id")
+            .in("komunitas_id", chunk)
+            .eq("status", "approved");
+
+          (memberRows || []).forEach((m) => {
+            const kId = m.komunitas_id;
+            const normKId = toValidUUID(kId);
+            if (result[kId]) {
+              result[kId].anggota += 1;
+            } else if (normKId && result[normKId]) {
+              result[normKId].anggota += 1;
+            }
+          });
+        })
+      );
+    }
+
+    // 2. Ambil data anak & ATS dari database data_anak sesuai scope wilayah
+    let childQuery = supabase
+      .from("data_anak")
+      .select("id, komunitas_id, alasan_sekolah, is_sekolah, nama_sekolah, status_approval")
+      .neq("status_approval", "deleted");
+
+    const isSpecificKel = kelurahan && kelurahan !== "semua";
+    const isSpecificKec = kecamatan && kecamatan !== "semua" && kecamatan !== "Kota Tegal";
+
+    if (isSpecificKel) {
+      childQuery = childQuery.ilike("alasan_sekolah", `%${kelurahan}%`);
+    } else if (isSpecificKec) {
+      childQuery = childQuery.ilike("alasan_sekolah", `%${kecamatan}%`);
+    }
+
+    const { data: childRows, error: childErr } = await childQuery.limit(5000);
+    if (!childErr && childRows && childRows.length > 0) {
+      childRows.forEach((c) => {
+        const parsed = parseDataAnakDetails(c.alasan_sekolah);
+        const isAts =
+          isDataAtsRecord(c) ||
+          c.is_sekolah === false ||
+          Boolean(c.nama_sekolah && c.nama_sekolah.toLowerCase().includes("ats"));
+
+        const childKelDom = (parsed.domisiliKelurahan || "").toLowerCase().trim();
+        const childKelKk = (parsed.kkKelurahan || "").toLowerCase().trim();
+        const childKecDom = (parsed.domisiliKecamatan || "").toLowerCase().trim();
+        const childKecKk = (parsed.kkKecamatan || "").toLowerCase().trim();
+        const childRwDom = normalizeRtRwNum(parsed.domisiliRw);
+        const childRwKk = normalizeRtRwNum(parsed.kkRw);
+        const childRtDom = normalizeRtRwNum(parsed.domisiliRt);
+        const childRtKk = normalizeRtRwNum(parsed.kkRt);
+
+        candidateList.forEach((pos) => {
+          const vId = toValidUUID(pos.id);
+          const metric = result[pos.id] || (vId ? result[vId] : null);
+          if (!metric) return;
+
+          // Direct match ID
+          if (c.komunitas_id && (c.komunitas_id === pos.id || (vId && toValidUUID(c.komunitas_id) === vId))) {
+            if (isAts) metric.ats += 1;
+            else metric.anak0_6 += 1;
+            return;
+          }
+
+          const isBerjenjang =
+            isKomunitasBerjenjangPosyandu(pos.id) ||
+            (pos.nama || "").toLowerCase().includes("komunitas posyandu");
+
+          const posKel = (pos.kelurahan || "").toLowerCase().trim();
+          const posKec = (pos.kecamatan || "").toLowerCase().trim();
+
+          const kelMatch = Boolean(
+            (posKel && (childKelDom === posKel || childKelKk === posKel)) ||
+            (!posKel && posKec && (childKecDom === posKec || childKecKk === posKec)) ||
+            (!posKel && !posKec) // Tingkat Kota
+          );
+
+          if (!kelMatch) return;
+
+          if (isBerjenjang) {
+            if (isAts) metric.ats += 1;
+            else metric.anak0_6 += 1;
+            return;
+          }
+
+          // Posyandu Unit: Cek RW dan RT
+          const cakupan = getPosyanduCakupanWilayah(pos);
+          const rawRw = cakupan?.rw || pos.rw || "";
+          const posRw = normalizeRtRwNum(rawRw);
+          if (!posRw) return;
+
+          const rwMatch = (childRwDom && childRwDom === posRw) || (childRwKk && childRwKk === posRw);
+          if (!rwMatch) return;
+
+          if (cakupan?.rtList && cakupan.rtList.length > 0) {
+            const normalizedRtList = cakupan.rtList.map((r: string) => normalizeRtRwNum(r));
+            const rtMatch =
+              (childRtDom && normalizedRtList.includes(childRtDom)) ||
+              (childRtKk && normalizedRtList.includes(childRtKk));
+            if (!rtMatch) return;
+          }
+
+          if (isAts) metric.ats += 1;
+          else metric.anak0_6 += 1;
+        });
+      });
+    }
+
+    // Simpan ke cache memory
+    cachedPosyanduMetricsStore = cachedPosyanduMetricsStore.filter(
+      (c) => now - c.timestamp < POSYANDU_METRICS_TTL_MS
+    );
+    cachedPosyanduMetricsStore.push({
+      timestamp: now,
+      cacheKey,
+      data: result,
+    });
+  } catch (err) {
+    console.warn("getPosyanduMetricsMap notice:", err);
+  }
+
+  return result;
 }
 
 /**
@@ -673,7 +857,12 @@ export async function getKomunitasList(
           kontak: item.kontak || null,
           jadwal: item.jadwal || null,
           created_at: item.created_at || new Date().toISOString(),
-          jumlah_anggota: countsMap[validId] || countsMap[item.id] || 0,
+          jumlah_anggota:
+          item.jenis === "posyandu" && (item as any).jumlah_anggota !== undefined
+            ? (item as any).jumlah_anggota
+            : countsMap[validId] || countsMap[item.id] || 0,
+        jumlah_anak_0_6: (item as any).jumlah_anak_0_6 ?? 0,
+        jumlah_ats: (item as any).jumlah_ats ?? 0,
           currentUserMembership: membership,
           hasAdmin,
           adminName,
@@ -1215,8 +1404,78 @@ export async function getKomunitasList(
       return true;
     });
 
-    // Urutkan berdasarkan nama
-    filteredList.sort((a, b) => a.nama.localeCompare(b.nama));
+    // Jika jenis posyandu, peroleh metrik anggota, anak 0-6 tahun, dan ATS terlebih dahulu
+    let posyanduMetricsMap: Record<string, PosyanduMetricsItem> = {};
+    if (params.jenis === "posyandu") {
+      posyanduMetricsMap = await getPosyanduMetricsMap(
+        filteredList,
+        params.kecamatan,
+        params.kelurahan
+      );
+
+      // Suntikkan metrik ke setiap item di filteredList sebelum diurutkan
+      filteredList.forEach((item) => {
+        const vId = toValidUUID(item.id);
+        const m = posyanduMetricsMap[item.id] || (vId ? posyanduMetricsMap[vId] : null);
+        if (m) {
+          (item as any).jumlah_anggota = m.anggota;
+          (item as any).jumlah_anak_0_6 = m.anak0_6;
+          (item as any).jumlah_ats = m.ats;
+        } else {
+          (item as any).jumlah_anggota = 0;
+          (item as any).jumlah_anak_0_6 = 0;
+          (item as any).jumlah_ats = 0;
+        }
+      });
+    }
+
+    // Urutkan daftar komunitas
+    const sortParam = params.sort || "nama_asc";
+    if (params.jenis === "posyandu") {
+      filteredList.sort((a, b) => {
+        const isBerjenjangA =
+          isKomunitasBerjenjangPosyandu(a.id) ||
+          (a.nama || "").toLowerCase().includes("komunitas posyandu");
+        const isBerjenjangB =
+          isKomunitasBerjenjangPosyandu(b.id) ||
+          (b.nama || "").toLowerCase().includes("komunitas posyandu");
+
+        // Komunitas Berjenjang (Kota/Kecamatan/Kelurahan) selalu diposisikan di atas
+        if (isBerjenjangA && !isBerjenjangB) return -1;
+        if (!isBerjenjangA && isBerjenjangB) return 1;
+
+        if (sortParam === "rw_asc") {
+          const rwA = parseRwNumber(a.rw || getPosyanduCakupanRw(a));
+          const rwB = parseRwNumber(b.rw || getPosyanduCakupanRw(b));
+          if (rwA !== rwB) return rwA - rwB;
+          return a.nama.localeCompare(b.nama);
+        }
+
+        if (sortParam === "anggota_desc") {
+          const diff = ((b as any).jumlah_anggota || 0) - ((a as any).jumlah_anggota || 0);
+          if (diff !== 0) return diff;
+          return a.nama.localeCompare(b.nama);
+        }
+
+        if (sortParam === "anak_desc") {
+          const diff = ((b as any).jumlah_anak_0_6 || 0) - ((a as any).jumlah_anak_0_6 || 0);
+          if (diff !== 0) return diff;
+          return a.nama.localeCompare(b.nama);
+        }
+
+        if (sortParam === "ats_desc") {
+          const diff = ((b as any).jumlah_ats || 0) - ((a as any).jumlah_ats || 0);
+          if (diff !== 0) return diff;
+          return a.nama.localeCompare(b.nama);
+        }
+
+        // Default: nama_asc (huruf depan nama posyandu A-Z)
+        return a.nama.localeCompare(b.nama);
+      });
+    } else {
+      // Default non-posyandu: Urutkan berdasarkan nama
+      filteredList.sort((a, b) => a.nama.localeCompare(b.nama));
+    }
 
     const totalCount = filteredList.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / limit));
@@ -1406,7 +1665,12 @@ export async function getKomunitasList(
         kontak: item.kontak || null,
         jadwal: item.jadwal || null,
         created_at: item.created_at || new Date().toISOString(),
-        jumlah_anggota: countsMap[validId] || countsMap[item.id] || 0,
+        jumlah_anggota:
+          item.jenis === "posyandu" && (item as any).jumlah_anggota !== undefined
+            ? (item as any).jumlah_anggota
+            : countsMap[validId] || countsMap[item.id] || 0,
+        jumlah_anak_0_6: (item as any).jumlah_anak_0_6 ?? 0,
+        jumlah_ats: (item as any).jumlah_ats ?? 0,
         currentUserMembership: membership,
         hasAdmin,
         adminName,

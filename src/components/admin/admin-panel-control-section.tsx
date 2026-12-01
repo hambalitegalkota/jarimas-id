@@ -48,25 +48,34 @@ export function AdminPanelControlSection({
   const searchParams = useSearchParams();
   const urlSection = searchParams.get("section");
 
+  // Normalisasi alias jika URL lama (monitoring_wilayah atau permohonan_warga) diakses
+  const resolvedUrlSection = useMemo(() => {
+    if (!urlSection) return null;
+    if (urlSection === "monitoring_wilayah" || urlSection === "permohonan_warga") {
+      return "pusat_verifikasi";
+    }
+    return urlSection;
+  }, [urlSection]);
+
   // Tentukan seksi aktif: jika ada di URL dan valid, gunakan URL. Jika tidak, gunakan defaultSectionId atau seksi pertama
   const initialSection = useMemo(() => {
-    if (urlSection && sections.some((s) => s.id === urlSection)) {
-      return urlSection;
+    if (resolvedUrlSection && sections.some((s) => s.id === resolvedUrlSection)) {
+      return resolvedUrlSection;
     }
     if (defaultSectionId && sections.some((s) => s.id === defaultSectionId)) {
       return defaultSectionId;
     }
     return sections[0]?.id || "";
-  }, [urlSection, defaultSectionId, sections]);
+  }, [resolvedUrlSection, defaultSectionId, sections]);
 
   const [activeSectionId, setActiveSectionId] = useState<string>(initialSection);
 
   // Sinkronkan jika URL berubah (misal dari navigasi browser)
   useEffect(() => {
-    if (urlSection && sections.some((s) => s.id === urlSection)) {
-      setActiveSectionId(urlSection);
+    if (resolvedUrlSection && sections.some((s) => s.id === resolvedUrlSection)) {
+      setActiveSectionId(resolvedUrlSection);
     }
-  }, [urlSection, sections]);
+  }, [resolvedUrlSection, sections]);
 
   // Handler pemilihan tombol
   const handleSelectSection = (id: string) => {

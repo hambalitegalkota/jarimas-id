@@ -15,15 +15,11 @@ import {
   ArrowRight,
   Sparkles,
   Users,
-  UserCheck,
 } from "lucide-react";
 import { createClient, createAdminClient } from "@/utils/supabase/server";
 import { logoutUser } from "@/app/actions/auth";
-import { getPendingApprovals } from "@/app/actions/admin";
 import { getRegisteredUsers } from "@/app/actions/pertemanan";
-import { ApprovalList } from "@/components/admin/approval-list";
 import { CleanupTestDataTool } from "@/components/admin/cleanup-test-data-tool";
-import { KecamatanMonitoringAccordion } from "@/components/admin/kecamatan-monitoring-accordion";
 import { AdminBidangManagementCard } from "@/components/admin/admin-bidang-management-card";
 import { KomunitasManagementTools } from "@/components/admin/komunitas-management-tools";
 import { AdminUserManagementCard } from "@/components/admin/super-admin-warga-monitoring-tool";
@@ -43,9 +39,25 @@ import { ProfilKomunitasSection } from "@/components/profil/profil-komunitas-sec
 import { EditProfilDialog } from "@/components/profil/edit-profil-dialog";
 import { ShareProfileCard } from "@/components/profil/share-profile-card";
 import { PrintButton } from "@/components/ui/print-button";
-import type { PendingApprovalItem, AnggotaKomunitas } from "@/types/database";
+import type { AnggotaKomunitas } from "@/types/database";
 
-export default async function ProfilePage() {
+interface ProfilePageProps {
+  searchParams: Promise<{
+    section?: string;
+  }>;
+}
+
+export default async function ProfilePage({ searchParams }: ProfilePageProps) {
+  const resolvedSearchParams = await searchParams;
+  const requestedSection = resolvedSearchParams?.section;
+  if (
+    requestedSection === "pusat_verifikasi" ||
+    requestedSection === "monitoring_wilayah" ||
+    requestedSection === "permohonan_warga"
+  ) {
+    redirect("/admin/verifikasi");
+  }
+
   const supabase = await createClient();
 
   // 1. Ambil session user aktif
@@ -183,14 +195,12 @@ export default async function ProfilePage() {
     }
   }
 
-  // 3. Ambil data permohonan pending, komunitas user, daftar pengguna terdaftar, dan komunitas buatan admin
+  // 3. Ambil data komunitas user, daftar pengguna terdaftar, dan komunitas buatan admin
   const [
-    pendingApprovalsResult,
     userJoinedResult,
     registeredUsersResult,
     createdKomunitasResult,
   ] = await Promise.all([
-    getPendingApprovals(),
     supabase
       .from("anggota_komunitas")
       .select("id, komunitas_id, peran, peran_diajukan, status, created_at")
@@ -203,9 +213,6 @@ export default async function ProfilePage() {
       .eq("created_by", user.id),
   ]);
 
-  const pendingApprovals: PendingApprovalItem[] = pendingApprovalsResult.data || [];
-  const allHierarchyPendingApprovals: PendingApprovalItem[] =
-    pendingApprovalsResult.allHierarchyItems || [];
   const rawUserCommunities = [...(userJoinedResult.data || [])].filter((r: any) => {
     // Pastikan RA Permata Hati Kejambon tidak pernah tampil di profil Admin Pusat (Jarimas Indonesia)
     if (isJarimasIndonesiaUser && r.komunitas_id === "37270cc5-beae-446d-8317-4db53bcc295b") {
@@ -647,8 +654,48 @@ export default async function ProfilePage() {
         registeredUsers={registeredUsersResult.users || []}
       />
 
-      {/* SECTION: Panel Kendali Berjenjang Sesuai Tingkat Kewenangan Admin */}
-      {/* Diatur ulang menjadi barisan tombol responsif agar tidak perlu banyak scroll ke bawah */}
+      {/* SECTION: Kartu Pintasan Portal Admin Terpadu & Pusat Verifikasi */}
+      {userAdminInfo.isAdmin && (
+        <section className="rounded-xl border border-primary/25 bg-gradient-to-r from-primary/5 via-card to-secondary/5 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-bold text-foreground">
+                  Portal Admin Terpadu — Pusat Verifikasi
+                </h2>
+                <span className="rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
+                  {userAdminInfo.tierBadgeLabel}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Kelola permohonan peran &amp; verifikasi warga ({userAdminInfo.wilayahLabel || "Wilayah / Lembaga Binaan"}) kini dipusatkan di Portal Admin Terpadu.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/admin/verifikasi"
+              className="inline-flex min-h-[44px] h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary/90 px-4 text-xs font-bold text-primary-foreground shadow-xs transition-all active:scale-98"
+            >
+              <span>Buka Pusat Verifikasi</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            {(isSuperAdmin || isAdminPusatUser) && (
+              <Link
+                href="/admin/market"
+                className="inline-flex min-h-[44px] h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted px-3.5 text-xs font-semibold text-foreground transition-colors"
+              >
+                <span>Kelola Market</span>
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* SECTION: Panel Kendali Berjenjang Tambahan (Khusus Super Admin, Admin Pusat & Admin Kota) */}
       {userAdminInfo.isAdmin && userAdminInfo.panelTitle && (
         <AdminPanelControlSection
           panelTitle={userAdminInfo.panelTitle}
@@ -685,28 +732,7 @@ export default async function ProfilePage() {
                 ]
               : []),
 
-            // 2. Monitoring Wilayah (Hierarki Kecamatan & Kelurahan)
-            ...((userAdminInfo.tierLevel === "super_admin" ||
-              userAdminInfo.tierLevel === "admin_pusat" ||
-              userAdminInfo.tierLevel === "admin_kota")
-              ? [
-                  {
-                    id: "monitoring_wilayah",
-                    label: "Monitoring Wilayah",
-                    description: "Pantau permohonan berjenjang 4 kecamatan",
-                    badgeText: `${allHierarchyPendingApprovals.length} Permohonan`,
-                    iconName: "layers" as const,
-                    content: (
-                      <KecamatanMonitoringAccordion
-                        initialItems={allHierarchyPendingApprovals}
-                        viewerTier={userAdminInfo.tierLevel}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-
-            // 3. Pengangkatan & Manajemen Admin Bidang (SPM 6 Bidang)
+            // 2. Pengangkatan & Manajemen Admin Bidang (SPM 6 Bidang)
             ...((userAdminInfo.tierLevel === "super_admin" ||
               userAdminInfo.tierLevel === "admin_pusat" ||
               userAdminInfo.tierLevel === "admin_kota")
@@ -728,7 +754,7 @@ export default async function ProfilePage() {
                 ]
               : []),
 
-            // 4. Manajemen Komunitas (Tambah, Cari, Edit, Delete Komunitas)
+            // 3. Manajemen Komunitas (Tambah, Cari, Edit, Delete Komunitas)
             ...((userAdminInfo.tierLevel === "super_admin" ||
               userAdminInfo.tierLevel === "admin_pusat" ||
               userAdminInfo.tierLevel === "admin_kota")
@@ -748,59 +774,7 @@ export default async function ProfilePage() {
                 ]
               : []),
 
-            // 5. Permohonan Warga (Approval List)
-            ...(pendingApprovals.length > 0
-              ? [
-                  {
-                    id: "permohonan_warga",
-                    label: "Permohonan Warga",
-                    description: "Persetujuan peran & verifikasi warga",
-                    badgeText: `${pendingApprovals.length} Pending`,
-                    iconName: "user-check" as const,
-                    content: (
-                      <div className="space-y-3">
-                        <div className="flex items-center gap-2 px-1">
-                          <UserCheck className="h-4 w-4 text-primary" />
-                          <h3 className="text-sm font-bold uppercase tracking-wider text-foreground">
-                            Daftar Permohonan Warga ({pendingApprovals.length})
-                          </h3>
-                        </div>
-                        <ApprovalList
-                          initialApprovals={pendingApprovals}
-                          isSuperAdmin={userAdminInfo.tierLevel === "super_admin"}
-                        />
-                      </div>
-                    ),
-                  },
-                ]
-              : (userAdminInfo.tierLevel !== "super_admin" &&
-                 userAdminInfo.tierLevel !== "admin_pusat" &&
-                 userAdminInfo.tierLevel !== "admin_kota")
-              ? [
-                  {
-                    id: "permohonan_warga",
-                    label: "Permohonan Warga",
-                    description: "Tidak ada permohonan tertunda",
-                    badgeText: "0 Pending",
-                    iconName: "user-check" as const,
-                    content: (
-                      <div className="rounded-lg border border-border bg-card p-6 text-center space-y-2 shadow-xs">
-                        <div className="flex h-10 w-10 mx-auto items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <CheckCircle2 className="h-5 w-5" />
-                        </div>
-                        <h3 className="text-sm font-bold text-foreground">
-                          Tidak Ada Permohonan Tertunda
-                        </h3>
-                        <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                          Semua permohonan warga dan peran di wilayah kewenangan Anda telah diproses. Anda dapat mengelola anggota aktif langsung melalui kartu komunitas di atas.
-                        </p>
-                      </div>
-                    ),
-                  },
-                ]
-              : []),
-
-            // 6. Pembersih Data Uji Coba: HANYA untuk Super Admin
+            // 4. Pembersih Data Uji Coba: HANYA untuk Super Admin
             ...(userAdminInfo.tierLevel === "super_admin"
               ? [
                   {
