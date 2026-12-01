@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef, useEffect } from "react";
 import {
   User,
   Calendar,
@@ -22,6 +22,7 @@ import {
   Lock,
 } from "lucide-react";
 import { updateDataAts } from "@/app/actions/data-ats";
+import { createIdempotencyKey } from "@/lib/submission-guard";
 import {
   ALASAN_TIDAK_SEKOLAH_LIST,
   type AlasanTidakSekolah,
@@ -92,6 +93,20 @@ export function ModalEditAts({
   onSuccess,
 }: ModalEditAtsProps) {
   const [isPending, startTransition] = useTransition();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccessLocked, setIsSuccessLocked] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const submissionKeyRef = useRef<string>(createIdempotencyKey());
+  const isSubmitLocked = isPending || isSubmitting || isSuccessLocked;
+
+  useEffect(() => {
+    if (isOpen) {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+      setIsSuccessLocked(false);
+      submissionKeyRef.current = createIdempotencyKey();
+    }
+  }, [isOpen, ats.id]);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -196,9 +211,13 @@ export function ModalEditAts({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitLocked) return;
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setFeedback(null);
 
     const formData = new FormData();
+    formData.append("idempotencyKey", submissionKeyRef.current);
     formData.append("komunitasId", komunitasId);
     if (komunitasNama) {
       formData.append("komunitasNama", komunitasNama);
@@ -229,20 +248,32 @@ export function ModalEditAts({
     formData.append("keterangan", keterangan);
 
     startTransition(async () => {
-      const res = await updateDataAts(ats.id, formData);
-      if (res.success && res.data) {
-        setFeedback({
-          type: "success",
-          message: res.message || "Perubahan data ATS berhasil disimpan!",
-        });
-        setTimeout(() => {
-          onSuccess(res.data!);
-        }, 600);
-      } else {
+      try {
+        const res = await updateDataAts(ats.id, formData);
+        if (res.success && res.data) {
+          setIsSuccessLocked(true);
+          setFeedback({
+            type: "success",
+            message: res.message || "Perubahan data ATS berhasil disimpan!",
+          });
+          setTimeout(() => {
+            onSuccess(res.data!);
+          }, 600);
+        } else {
+          isSubmittingRef.current = false;
+          setFeedback({
+            type: "error",
+            message: res.message || "Gagal memperbarui data ATS.",
+          });
+        }
+      } catch (err: any) {
+        isSubmittingRef.current = false;
         setFeedback({
           type: "error",
-          message: res.message || "Gagal memperbarui data ATS.",
+          message: err?.message || "Terjadi kesalahan saat memperbarui data ATS.",
         });
+      } finally {
+        setIsSubmitting(false);
       }
     });
   };
@@ -252,7 +283,9 @@ export function ModalEditAts({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/80 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
+        onClick={() => {
+          if (!isSubmitLocked) onClose();
+        }}
       />
 
       {/* Modal Dialog */}
@@ -275,7 +308,8 @@ export function ModalEditAts({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            disabled={isSubmitLocked}
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -777,21 +811,26 @@ export function ModalEditAts({
           <button
             type="button"
             onClick={onClose}
-            disabled={isPending}
-            className="h-9 px-4 rounded-md border border-border bg-background text-xs font-mono text-muted-foreground hover:bg-muted hover:text-foreground transition-all cursor-pointer"
+            disabled={isSubmitLocked}
+            className="h-9 px-4 rounded-md border border-border bg-background text-xs font-mono text-muted-foreground hover:bg-muted hover:text-foreground transition-all cursor-pointer disabled:opacity-50"
           >
             Batal
           </button>
           <button
             type="submit"
             form="form-edit-ats"
-            disabled={isPending}
-            className="flex h-9 items-center justify-center gap-2 rounded-md bg-amber-600 hover:bg-amber-500 text-white px-4 text-xs font-mono font-bold transition-all shadow-md disabled:opacity-50 cursor-pointer"
+            disabled={isSubmitLocked}
+            className="flex h-9 items-center justify-center gap-2 rounded-md bg-amber-600 hover:bg-amber-500 text-white px-4 text-xs font-mono font-bold transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {isPending ? (
+            {isPending || isSubmitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>Menyimpan...</span>
+              </>
+            ) : isSuccessLocked ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Tersimpan!</span>
               </>
             ) : (
               <>

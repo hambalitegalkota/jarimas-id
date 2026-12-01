@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef, useEffect } from "react";
 import {
   User,
   Calendar,
@@ -20,6 +20,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { updateDataAnak } from "@/app/actions/data-anak";
+import { createIdempotencyKey } from "@/lib/submission-guard";
 import {
   ALASAN_SEKOLAH_PAUD,
   ALASAN_BELUM_SEKOLAH,
@@ -88,7 +89,21 @@ export function ModalEditDataAnak({
   onSuccess,
 }: ModalEditDataAnakProps) {
   const [isPending, startTransition] = useTransition();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccessLocked, setIsSuccessLocked] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const submissionKeyRef = useRef<string>(createIdempotencyKey());
+  const isSubmitLocked = isPending || isSubmitting || isSuccessLocked;
   const [submittingMode, setSubmittingMode] = useState<"save" | "validate" | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+      setIsSuccessLocked(false);
+      submissionKeyRef.current = createIdempotencyKey();
+    }
+  }, [isOpen, anak.id]);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -229,6 +244,8 @@ export function ModalEditDataAnak({
   };
 
   const handleProcessSubmit = (shouldValidate: boolean) => {
+    if (isSubmittingRef.current || isSubmitLocked) return;
+
     if (shouldValidate && !isCheckedValid) {
       setFeedback({
         type: "error",
@@ -237,10 +254,13 @@ export function ModalEditDataAnak({
       return;
     }
 
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setFeedback(null);
     setSubmittingMode(shouldValidate ? "validate" : "save");
 
     const formData = new FormData();
+    formData.append("idempotencyKey", submissionKeyRef.current);
     formData.append("komunitasId", komunitasId);
     formData.append("jenisKomunitas", String(jenisKomunitas));
     formData.append("komunitasNama", komunitasNama);
@@ -306,25 +326,37 @@ export function ModalEditDataAnak({
     formData.append("validasiSekarang", shouldValidate ? "true" : "false");
 
     startTransition(async () => {
-      const res = await updateDataAnak(anak.id, formData);
-      if (res.success && res.data) {
-        setFeedback({
-          type: "success",
-          message: shouldValidate
-            ? "Data peserta didik berhasil disimpan dan divalidasi!"
-            : "Data peserta didik berhasil disimpan (belum divalidasi).",
-        });
-        setTimeout(() => {
-          onSuccess(res.data!);
-          onClose();
-        }, 700);
-      } else {
+      try {
+        const res = await updateDataAnak(anak.id, formData);
+        if (res.success && res.data) {
+          setIsSuccessLocked(true);
+          setFeedback({
+            type: "success",
+            message: shouldValidate
+              ? "Data peserta didik berhasil disimpan dan divalidasi!"
+              : "Data peserta didik berhasil disimpan (belum divalidasi).",
+          });
+          setTimeout(() => {
+            onSuccess(res.data!);
+            onClose();
+          }, 700);
+        } else {
+          isSubmittingRef.current = false;
+          setFeedback({
+            type: "error",
+            message: res.message || "Gagal memperbarui data anak.",
+          });
+        }
+      } catch (err: any) {
+        isSubmittingRef.current = false;
         setFeedback({
           type: "error",
-          message: res.message || "Gagal memperbarui data anak.",
+          message: err?.message || "Terjadi kesalahan saat memperbarui data anak.",
         });
+      } finally {
+        setIsSubmitting(false);
+        setSubmittingMode(null);
       }
-      setSubmittingMode(null);
     });
   };
 
@@ -336,7 +368,9 @@ export function ModalEditDataAnak({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
+        onClick={() => {
+          if (!isSubmitLocked) onClose();
+        }}
       />
 
       {/* Modal Dialog */}
@@ -359,7 +393,8 @@ export function ModalEditDataAnak({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+            disabled={isSubmitLocked}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -1217,7 +1252,7 @@ export function ModalEditDataAnak({
             <button
               type="button"
               onClick={onClose}
-              disabled={isPending}
+              disabled={isSubmitLocked}
               className="min-h-[44px] h-10 px-4 rounded-xl border-2 border-slate-200 bg-white hover:bg-slate-100 text-xs sm:text-sm font-bold text-slate-700 transition-all cursor-pointer disabled:opacity-50"
             >
               Batal
@@ -1228,11 +1263,11 @@ export function ModalEditDataAnak({
               <button
                 type="button"
                 onClick={() => handleProcessSubmit(false)}
-                disabled={isPending}
-                className="flex min-h-[44px] h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-blue-600/30 bg-blue-50 hover:bg-blue-100 active:scale-[0.98] text-blue-900 px-4 text-xs sm:text-sm font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                disabled={isSubmitLocked}
+                className="flex min-h-[44px] h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-blue-600/30 bg-blue-50 hover:bg-blue-100 active:scale-[0.98] text-blue-900 px-4 text-xs sm:text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
                 title="Simpan perubahan data (status tetap menunggu / belum divalidasi)"
               >
-                {isPending && submittingMode === "save" ? (
+                {(isPending || isSubmitting) && submittingMode === "save" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
                     <span>Menyimpan...</span>
@@ -1250,10 +1285,10 @@ export function ModalEditDataAnak({
                 <button
                   type="button"
                   onClick={() => handleProcessSubmit(true)}
-                  disabled={isPending || !isCheckedValid}
+                  disabled={isSubmitLocked || !isCheckedValid}
                   className={cn(
                     "flex min-h-[44px] h-10 items-center justify-center gap-1.5 rounded-xl px-5 text-xs sm:text-sm font-bold transition-all shadow-md cursor-pointer",
-                    isCheckedValid && !isPending
+                    isCheckedValid && !isSubmitLocked
                       ? "bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white"
                       : "bg-slate-100 text-slate-400 border-2 border-slate-200 cursor-not-allowed shadow-none"
                   )}
@@ -1263,7 +1298,7 @@ export function ModalEditDataAnak({
                       : "Simpan dan tetapkan data peserta didik ini sebagai VALID"
                   }
                 >
-                  {isPending && submittingMode === "validate" ? (
+                  {(isPending || isSubmitting) && submittingMode === "validate" ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin text-white" />
                       <span>Memvalidasi...</span>

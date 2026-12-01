@@ -32,6 +32,11 @@ import type {
 } from "@/types/database";
 import { invalidateRekapDataAnakCache } from "@/app/actions/rekap-data-anak";
 import { invalidateCekProgresCache } from "@/app/actions/cek-progres";
+import {
+  withServerIdempotency,
+  normalizeIdentityPart,
+  isMatchingChildIdentity,
+} from "@/lib/submission-guard";
 
 const DATA_ANAK_COUNT_COLUMNS =
   "id,nama_lengkap,nama_sekolah,is_sekolah,alasan_sekolah,komunitas_id,status_approval,is_updated_by_paud,terakhir_diperbarui_at,diperbarui_oleh,created_at";
@@ -375,65 +380,118 @@ export async function createDataAnak(formData: FormData): Promise<{
       };
     }
 
-    // Simpan ke Supabase Data Anak
-    const nowIso = new Date().toISOString();
-    const creatorName =
-      user.user_metadata?.nama_lengkap ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "Pengurus";
-    const alasanWithActionTags = `${formattedAlasan ? `${formattedAlasan} ` : ""}[SUMBER: TAMBAH_DATA_ANAK] [DITAMBAHKAN_PADA: ${nowIso}] [DITAMBAHKAN_OLEH: ${creatorName}]`.trim();
+    // Simpan ke Supabase Data Anak secara idempotent & cegah duplikasi wajar
+    const idempotencyKey = formData.get("idempotencyKey")?.toString()?.trim() || null;
+    const validTargetKomId = toValidKomunitasUUID(komunitasId);
+    const signatureKey = `anak:create:${user.id}:${validTargetKomId}:${normalizeIdentityPart(namaLengkap)}:${tanggalLahir}`;
 
-    const childPayload = {
-      nama_lengkap: namaLengkap,
-      tanggal_lahir: tanggalLahir,
-      jenis_kelamin: jenisKelamin,
-      nama_orangtua: namaOrangtua,
-      nomor_hp: nomorHp,
-      tinggal_bersama: tinggalBersama,
-      jarak_rumah_km: jarakRumahKm,
-      is_sekolah: isSekolah,
-      nama_sekolah: namaSekolah,
-      alasan_sekolah: alasanWithActionTags,
-      komunitas_id: toValidKomunitasUUID(komunitasId),
-      status_approval: "pending",
-      created_by: user.id,
-      created_at: nowIso,
-    };
+    return await withServerIdempotency({
+      idempotencyKey: idempotencyKey ? `anak:create:${user.id}:${idempotencyKey}` : null,
+      signatureKey,
+      execute: async () => {
+        // Cek apakah anak aktif dengan identitas yang sama sudah terdaftar di komunitas ini
+        const { data: candidateDupes } = await supabase
+          .from("data_anak")
+          .select("id, nama_lengkap, tanggal_lahir, nama_orangtua, status_approval, alasan_sekolah, nama_sekolah, created_by, created_at")
+          .eq("komunitas_id", validTargetKomId)
+          .eq("tanggal_lahir", tanggalLahir)
+          .limit(25);
 
-    const { data: insertedChild, error: insertChildError } = await supabase
-      .from("data_anak")
-      .insert(childPayload)
-      .select("id")
-      .single();
+        const activeDupe = (candidateDupes || []).find((row: any) => {
+          const rawAlasan = String(row.alasan_sekolah || "");
+          const isDeleted =
+            row.status_approval === "deleted" || rawAlasan.includes("[DIHAPUS");
+          const isMutasiOrKeluar =
+            row.status_approval === "mutasi" ||
+            row.status_approval === "keluar" ||
+            rawAlasan.includes("[MUTASI") ||
+            rawAlasan.includes("[KELUAR");
+          if (isDeleted || isMutasiOrKeluar || isDataAtsRecord(row) || isDummyDataAnak(row)) {
+            return false;
+          }
+          return isMatchingChildIdentity(row, {
+            namaLengkap,
+            tanggalLahir,
+            namaOrangtua,
+          });
+        });
 
-    if (insertChildError || !insertedChild) {
-      return {
-        success: false,
-        message:
-          "Gagal menyimpan data anak ke database: " +
-          (insertChildError?.message || "Kesalahan tidak diketahui"),
-      };
-    }
+        if (activeDupe) {
+          const createdAgeMs = Date.now() - new Date(activeDupe.created_at || 0).getTime();
+          if (activeDupe.created_by === user.id && createdAgeMs >= 0 && createdAgeMs <= 2 * 60 * 1000) {
+            return {
+              success: true,
+              message: "Data anak sudah tersimpan sebelumnya.",
+              dataId: activeDupe.id,
+            };
+          }
+          return {
+            success: false,
+            message:
+              `Data anak "${namaLengkap.trim()}" dengan tanggal lahir yang sama sudah terdaftar aktif di komunitas ini. Gunakan menu Edit bila ingin memperbarui data.`,
+          };
+        }
 
-    const newChildId = insertedChild.id;
+        const nowIso = new Date().toISOString();
+        const creatorName =
+          user.user_metadata?.nama_lengkap ||
+          user.user_metadata?.name ||
+          user.email?.split("@")[0] ||
+          "Pengurus";
+        const alasanWithActionTags = `${formattedAlasan ? `${formattedAlasan} ` : ""}[SUMBER: TAMBAH_DATA_ANAK] [DITAMBAHKAN_PADA: ${nowIso}] [DITAMBAHKAN_OLEH: ${creatorName}]`.trim();
 
-    revalidatePath(`/komunitas/${komunitasId}/data`);
-    revalidatePath(`/komunitas/${komunitasId}`);
-    revalidatePath("/komunitas");
-    revalidatePath("/data-anak");
-    revalidatePath("/data-ats");
-    revalidatePath("/profil");
-    revalidatePath("/");
+        const childPayload = {
+          nama_lengkap: namaLengkap,
+          tanggal_lahir: tanggalLahir,
+          jenis_kelamin: jenisKelamin,
+          nama_orangtua: namaOrangtua,
+          nomor_hp: nomorHp,
+          tinggal_bersama: tinggalBersama,
+          jarak_rumah_km: jarakRumahKm,
+          is_sekolah: isSekolah,
+          nama_sekolah: namaSekolah,
+          alasan_sekolah: alasanWithActionTags,
+          komunitas_id: validTargetKomId,
+          status_approval: "pending",
+          created_by: user.id,
+          created_at: nowIso,
+        };
 
-    await triggerDataAnakCacheInvalidation();
+        const { data: insertedChild, error: insertChildError } = await supabase
+          .from("data_anak")
+          .insert(childPayload)
+          .select("id")
+          .single();
 
-    return {
-      success: true,
-      message:
-        "Data anak berhasil didaftarkan! Menunggu verifikasi Kader Posyandu / Pengurus RT.",
-      dataId: newChildId,
-    };
+        if (insertChildError || !insertedChild) {
+          return {
+            success: false,
+            message:
+              "Gagal menyimpan data anak ke database: " +
+              (insertChildError?.message || "Kesalahan tidak diketahui"),
+          };
+        }
+
+        const newChildId = insertedChild.id;
+
+        revalidatePath(`/komunitas/${komunitasId}/data`);
+        revalidatePath(`/komunitas/${komunitasId}`);
+        revalidatePath("/komunitas");
+        revalidatePath("/data-anak");
+        revalidatePath("/data-ats");
+        revalidatePath("/profil");
+        revalidatePath("/");
+
+        await triggerDataAnakCacheInvalidation();
+
+        return {
+          success: true,
+          message:
+            "Data anak berhasil didaftarkan! Menunggu verifikasi Kader Posyandu / Pengurus RT.",
+          dataId: newChildId,
+        };
+      },
+    });
   } catch (err: any) {
     console.error("Error createDataAnak:", err);
     return {
@@ -1786,127 +1844,134 @@ export async function updateDataAnak(
     const validasiSekarang =
       formData.get("validasiSekarang")?.toString() === "true" ||
       formData.get("validasiSekarang")?.toString() === "1";
+    const idempotencyKey = formData.get("idempotencyKey")?.toString()?.trim() || null;
 
-    const nowIso = new Date().toISOString();
-    const updatePayload: Record<string, any> = {
-      nama_lengkap: namaLengkap,
-      tanggal_lahir: tanggalLahir,
-      jenis_kelamin: jenisKelamin,
-      nama_orangtua: namaOrangtua,
-      nomor_hp: nomorHp,
-      tinggal_bersama: tinggalBersama,
-      jarak_rumah_km: jarakRumahKm,
-      is_sekolah: isSekolah,
-      nama_sekolah: namaSekolah,
-      alasan_sekolah: formattedAlasan,
-      updated_at: nowIso,
-      is_updated_by_paud: isPaudKomunitas ? true : Boolean(existingChild.is_updated_by_paud),
-      terakhir_diperbarui_at: nowIso,
-      diperbarui_oleh: user.id,
-      ...(validasiSekarang
-        ? {
-            status_approval: "approved",
-            validated_by: user.id,
-            validated_at: nowIso,
+    return await withServerIdempotency({
+      idempotencyKey: idempotencyKey ? `anak:edit:${user.id}:${dataAnakId}:${idempotencyKey}` : null,
+      signatureKey: `anak:edit-inflight:${user.id}:${dataAnakId}`,
+      execute: async () => {
+        const nowIso = new Date().toISOString();
+        const updatePayload: Record<string, any> = {
+          nama_lengkap: namaLengkap,
+          tanggal_lahir: tanggalLahir,
+          jenis_kelamin: jenisKelamin,
+          nama_orangtua: namaOrangtua,
+          nomor_hp: nomorHp,
+          tinggal_bersama: tinggalBersama,
+          jarak_rumah_km: jarakRumahKm,
+          is_sekolah: isSekolah,
+          nama_sekolah: namaSekolah,
+          alasan_sekolah: formattedAlasan,
+          updated_at: nowIso,
+          is_updated_by_paud: isPaudKomunitas ? true : Boolean(existingChild.is_updated_by_paud),
+          terakhir_diperbarui_at: nowIso,
+          diperbarui_oleh: user.id,
+          ...(validasiSekarang
+            ? {
+                status_approval: "approved",
+                validated_by: user.id,
+                validated_at: nowIso,
+              }
+            : {}),
+        };
+
+        const adminClient = createAdminClient();
+        const clientToUse = adminClient || supabase;
+
+        const { data: updatedChild, error: updateError } = await clientToUse
+          .from("data_anak")
+          .update(updatePayload)
+          .eq("id", dataAnakId)
+          .select(DATA_ANAK_FULL_COLUMNS)
+          .single();
+
+        if (updateError || !updatedChild) {
+          return {
+            success: false,
+            message:
+              "Gagal memperbarui data anak: " +
+              (updateError?.message || "Kesalahan database"),
+          };
+        }
+
+        // Pastikan validator/editor otomatis tercatat di anggota_komunitas PAUD jika belum ada
+        const targetPaudId = updatedChild.komunitas_id || (komunitasId ? toValidKomunitasUUID(komunitasId) : null);
+        if (targetPaudId && user?.id) {
+          try {
+            await supabase.from("anggota_komunitas").upsert(
+              {
+                komunitas_id: targetPaudId,
+                user_id: user.id,
+                peran: "Pendidik",
+                status: "approved",
+              },
+              { onConflict: "komunitas_id,user_id", ignoreDuplicates: true }
+            );
+          } catch (e) {
+            // Non-blocking
           }
-        : {}),
-    };
+        }
 
-    const adminClient = createAdminClient();
-    const clientToUse = adminClient || supabase;
+        revalidatePath(`/komunitas/${komunitasId}/data`);
+        revalidatePath(`/komunitas/${komunitasId}`);
+        revalidatePath("/cek-progres");
+        revalidatePath("/komunitas");
+        revalidatePath("/data-anak");
+        revalidatePath("/data-ats");
+        revalidatePath("/profil");
+        revalidatePath("/");
 
-    const { data: updatedChild, error: updateError } = await clientToUse
-      .from("data_anak")
-      .update(updatePayload)
-      .eq("id", dataAnakId)
-      .select(DATA_ANAK_FULL_COLUMNS)
-      .single();
+        await triggerDataAnakCacheInvalidation();
 
-    if (updateError || !updatedChild) {
-      return {
-        success: false,
-        message:
-          "Gagal memperbarui data anak: " +
-          (updateError?.message || "Kesalahan database"),
-      };
-    }
+        const parsedUpdated = parseDataAnakDetails(updatedChild.alasan_sekolah);
+        const latestHistory = editHistoryList[editHistoryList.length - 1];
 
-    // Pastikan validator/editor otomatis tercatat di anggota_komunitas PAUD jika belum ada
-    const targetPaudId = updatedChild.komunitas_id || (komunitasId ? toValidKomunitasUUID(komunitasId) : null);
-    if (targetPaudId && user?.id) {
-      try {
-        await supabase.from("anggota_komunitas").upsert(
-          {
-            komunitas_id: targetPaudId,
-            user_id: user.id,
-            peran: "Pendidik",
-            status: "approved",
+        return {
+          success: true,
+          message: validasiSekarang
+            ? "Data anak berhasil disimpan dan divalidasi!"
+            : "Data anak berhasil diperbarui!",
+          data: {
+            id: updatedChild.id,
+            nama_lengkap: updatedChild.nama_lengkap,
+            tanggal_lahir: updatedChild.tanggal_lahir,
+            jenis_kelamin: updatedChild.jenis_kelamin,
+            nama_orangtua: updatedChild.nama_orangtua,
+            nomor_hp: updatedChild.nomor_hp,
+            tinggal_bersama: updatedChild.tinggal_bersama,
+            jarak_rumah_km: updatedChild.jarak_rumah_km,
+            is_sekolah: updatedChild.is_sekolah,
+            nama_sekolah: updatedChild.nama_sekolah,
+            alasan_sekolah: parsedUpdated.alasan,
+            kk_kabupaten: parsedUpdated.kkKabupaten,
+            kk_kecamatan: parsedUpdated.kkKecamatan,
+            kk_kelurahan: parsedUpdated.kkKelurahan,
+            kk_rw: parsedUpdated.kkRw,
+            kk_rt: parsedUpdated.kkRt,
+            kk_jalan: parsedUpdated.kkJalan,
+            domisili_kabupaten: parsedUpdated.domisiliKabupaten,
+            domisili_kecamatan: parsedUpdated.domisiliKecamatan,
+            domisili_kelurahan: parsedUpdated.domisiliKelurahan,
+            domisili_rw: parsedUpdated.domisiliRw,
+            domisili_rt: parsedUpdated.domisiliRt,
+            domisili_jalan: parsedUpdated.domisiliJalan,
+            komunitas_id: updatedChild.komunitas_id,
+            status_approval: updatedChild.status_approval || "pending",
+            validated_by: updatedChild.validated_by,
+            validated_at: updatedChild.validated_at,
+            is_updated_by_paud: Boolean(updatedChild.is_updated_by_paud),
+            terakhir_diperbarui_at: updatedChild.terakhir_diperbarui_at,
+            diperbarui_oleh: updatedChild.diperbarui_oleh,
+            terakhir_diperbarui_oleh_nama: latestHistory?.nama || profile?.nama_lengkap || null,
+            terakhir_diperbarui_oleh_role: latestHistory?.role || editorRoleTitle || null,
+            terakhir_diperbarui_oleh_komunitas: latestHistory?.komunitas || editorKomunitasNama || null,
+            edit_history: editHistoryList,
+            created_by: updatedChild.created_by,
+            created_at: updatedChild.created_at,
           },
-          { onConflict: "komunitas_id,user_id", ignoreDuplicates: true }
-        );
-      } catch (e) {
-        // Non-blocking
-      }
-    }
-
-    revalidatePath(`/komunitas/${komunitasId}/data`);
-    revalidatePath(`/komunitas/${komunitasId}`);
-    revalidatePath("/cek-progres");
-    revalidatePath("/komunitas");
-    revalidatePath("/data-anak");
-    revalidatePath("/data-ats");
-    revalidatePath("/profil");
-    revalidatePath("/");
-
-    await triggerDataAnakCacheInvalidation();
-
-    const parsedUpdated = parseDataAnakDetails(updatedChild.alasan_sekolah);
-    const latestHistory = editHistoryList[editHistoryList.length - 1];
-
-    return {
-      success: true,
-      message: validasiSekarang
-        ? "Data anak berhasil disimpan dan divalidasi!"
-        : "Data anak berhasil diperbarui!",
-      data: {
-        id: updatedChild.id,
-        nama_lengkap: updatedChild.nama_lengkap,
-        tanggal_lahir: updatedChild.tanggal_lahir,
-        jenis_kelamin: updatedChild.jenis_kelamin,
-        nama_orangtua: updatedChild.nama_orangtua,
-        nomor_hp: updatedChild.nomor_hp,
-        tinggal_bersama: updatedChild.tinggal_bersama,
-        jarak_rumah_km: updatedChild.jarak_rumah_km,
-        is_sekolah: updatedChild.is_sekolah,
-        nama_sekolah: updatedChild.nama_sekolah,
-        alasan_sekolah: parsedUpdated.alasan,
-        kk_kabupaten: parsedUpdated.kkKabupaten,
-        kk_kecamatan: parsedUpdated.kkKecamatan,
-        kk_kelurahan: parsedUpdated.kkKelurahan,
-        kk_rw: parsedUpdated.kkRw,
-        kk_rt: parsedUpdated.kkRt,
-        kk_jalan: parsedUpdated.kkJalan,
-        domisili_kabupaten: parsedUpdated.domisiliKabupaten,
-        domisili_kecamatan: parsedUpdated.domisiliKecamatan,
-        domisili_kelurahan: parsedUpdated.domisiliKelurahan,
-        domisili_rw: parsedUpdated.domisiliRw,
-        domisili_rt: parsedUpdated.domisiliRt,
-        domisili_jalan: parsedUpdated.domisiliJalan,
-        komunitas_id: updatedChild.komunitas_id,
-        status_approval: updatedChild.status_approval || "pending",
-        validated_by: updatedChild.validated_by,
-        validated_at: updatedChild.validated_at,
-        is_updated_by_paud: Boolean(updatedChild.is_updated_by_paud),
-        terakhir_diperbarui_at: updatedChild.terakhir_diperbarui_at,
-        diperbarui_oleh: updatedChild.diperbarui_oleh,
-        terakhir_diperbarui_oleh_nama: latestHistory?.nama || profile?.nama_lengkap || null,
-        terakhir_diperbarui_oleh_role: latestHistory?.role || editorRoleTitle || null,
-        terakhir_diperbarui_oleh_komunitas: latestHistory?.komunitas || editorKomunitasNama || null,
-        edit_history: editHistoryList,
-        created_by: updatedChild.created_by,
-        created_at: updatedChild.created_at,
+        };
       },
-    };
+    });
   } catch (err: any) {
     console.error("Error updateDataAnak:", err);
     return {

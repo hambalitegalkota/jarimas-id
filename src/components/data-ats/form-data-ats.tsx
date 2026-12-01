@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef } from "react";
 import {
   User,
   Calendar,
@@ -21,6 +21,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { createDataAts } from "@/app/actions/data-ats";
+import { createIdempotencyKey } from "@/lib/submission-guard";
 import {
   ALASAN_TIDAK_SEKOLAH_LIST,
   type AlasanTidakSekolah,
@@ -80,6 +81,10 @@ export function FormDataAts({
   onSuccess,
 }: FormDataAtsProps) {
   const [isPending, startTransition] = useTransition();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const submissionKeyRef = useRef<string>(createIdempotencyKey());
+  const isSubmitLocked = isPending || isSubmitting;
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -191,9 +196,13 @@ export function FormDataAts({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitLocked) return;
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setFeedback(null);
 
     const formData = new FormData();
+    formData.append("idempotencyKey", submissionKeyRef.current);
     formData.append("komunitasId", komunitasId);
     formData.append("komunitasNama", komunitasNama);
     formData.append("namaLengkap", namaLengkap);
@@ -222,31 +231,42 @@ export function FormDataAts({
     formData.append("keterangan", keterangan);
 
     startTransition(async () => {
-      const res = await createDataAts(formData);
-      if (res.success) {
-        setFeedback({
-          type: "success",
-          message: res.message || "Data ATS berhasil disimpan!",
-        });
-        // Reset form input fields
-        setNamaLengkap("");
-        setTanggalLahir("");
-        setUsia("10");
-        setJenisKelamin("L");
-        setNamaOrangtua("");
-        setNomorHp("");
-        setTinggalBersama("Orang Tua");
-        setAlamat("");
-        setSekolahSebelumnya("");
-        setKeterangan("");
+      try {
+        const res = await createDataAts(formData);
+        if (res.success) {
+          setFeedback({
+            type: "success",
+            message: res.message || "Data ATS berhasil disimpan!",
+          });
+          // Reset form & rotasi key untuk pengisian anak berikutnya
+          submissionKeyRef.current = createIdempotencyKey();
+          setNamaLengkap("");
+          setTanggalLahir("");
+          setUsia("10");
+          setJenisKelamin("L");
+          setNamaOrangtua("");
+          setNomorHp("");
+          setTinggalBersama("Orang Tua");
+          setAlamat("");
+          setSekolahSebelumnya("");
+          setKeterangan("");
 
-        // Segera panggil onSuccess dengan data ATS yang baru dibuat
-        onSuccess?.(res.data);
-      } else {
+          // Segera panggil onSuccess dengan data ATS yang baru dibuat
+          onSuccess?.(res.data);
+        } else {
+          setFeedback({
+            type: "error",
+            message: res.message || "Gagal menyimpan data ATS. Silakan periksa kembali input formulir.",
+          });
+        }
+      } catch (err: any) {
         setFeedback({
           type: "error",
-          message: res.message || "Gagal menyimpan data ATS. Silakan periksa kembali input formulir.",
+          message: err?.message || "Terjadi kesalahan saat menyimpan data ATS.",
         });
+      } finally {
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
       }
     });
   };
@@ -794,10 +814,10 @@ export function FormDataAts({
 
         <button
           type="submit"
-          disabled={isPending}
-          className="flex w-full min-h-[44px] h-11 items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-foreground px-5 text-xs sm:text-sm font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+          disabled={isSubmitLocked}
+          className="flex w-full min-h-[44px] h-11 items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-foreground px-5 text-xs sm:text-sm font-bold transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
-          {isPending ? (
+          {isSubmitLocked ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Menyimpan Data ATS...</span>

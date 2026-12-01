@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef } from "react";
 import {
   Baby,
   Calendar,
@@ -18,6 +18,7 @@ import {
   Send,
 } from "lucide-react";
 import { createDataAnak } from "@/app/actions/data-anak";
+import { createIdempotencyKey } from "@/lib/submission-guard";
 import { type JenisKomunitas } from "@/types/database";
 import { extractKomunitasMetadata } from "@/lib/admin-helpers";
 import {
@@ -182,6 +183,11 @@ export function FormDataAnak({
     message: string;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccessLocked, setIsSuccessLocked] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const submissionKeyRef = useRef<string>(createIdempotencyKey());
+  const isSubmitLocked = isPending || isSubmitting || isSuccessLocked;
 
   const handleKkKecamatanChange = (kec: string) => {
     setKkKecamatan(kec);
@@ -201,9 +207,13 @@ export function FormDataAnak({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitLocked) return;
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setFeedback(null);
 
     const formData = new FormData();
+    formData.append("idempotencyKey", submissionKeyRef.current);
     formData.append("komunitasId", komunitasId);
     formData.append("jenisKomunitas", jenisKomunitas);
     formData.append("komunitasNama", komunitasNama);
@@ -263,20 +273,32 @@ export function FormDataAnak({
     formData.append("alasanSekolah", finalAlasanSekolah);
 
     startTransition(async () => {
-      const res = await createDataAnak(formData);
-      if (res.success) {
-        setFeedback({
-          type: "success",
-          message: res.message,
-        });
-        setTimeout(() => {
-          onSuccess?.();
-        }, 1500);
-      } else {
+      try {
+        const res = await createDataAnak(formData);
+        if (res.success) {
+          setIsSuccessLocked(true);
+          setFeedback({
+            type: "success",
+            message: res.message,
+          });
+          setTimeout(() => {
+            onSuccess?.();
+          }, 1500);
+        } else {
+          isSubmittingRef.current = false;
+          setFeedback({
+            type: "error",
+            message: res.message,
+          });
+        }
+      } catch (err: any) {
+        isSubmittingRef.current = false;
         setFeedback({
           type: "error",
-          message: res.message,
+          message: err?.message || "Terjadi kesalahan saat menyimpan data anak.",
         });
+      } finally {
+        setIsSubmitting(false);
       }
     });
   };
@@ -1079,13 +1101,18 @@ export function FormDataAnak({
       <div className="pt-2 pb-6">
         <button
           type="submit"
-          disabled={isPending}
-          className="flex w-full min-h-[44px] h-11 items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-foreground px-5 text-xs sm:text-sm font-bold shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+          disabled={isSubmitLocked}
+          className="flex w-full min-h-[44px] h-11 items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-foreground px-5 text-xs sm:text-sm font-bold shadow-xs transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
-          {isPending ? (
+          {isPending || isSubmitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Menyimpan Data Anak...</span>
+            </>
+          ) : isSuccessLocked ? (
+            <>
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Tersimpan! Memuat Ulang...</span>
             </>
           ) : (
             <>

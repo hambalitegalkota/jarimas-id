@@ -28,6 +28,11 @@ import type {
 import { checkIsPkbmOrSkb } from "@/lib/ats-helpers";
 import { invalidateRekapDataAtsCache } from "@/app/actions/rekap-data-ats";
 import { invalidateRekapDataAnakCache } from "@/app/actions/rekap-data-anak";
+import {
+  withServerIdempotency,
+  normalizeIdentityPart,
+  isMatchingChildIdentity,
+} from "@/lib/submission-guard";
 
 const DATA_ATS_ROW_COLUMNS = `
   id,
@@ -277,151 +282,214 @@ export async function createDataAts(formData: FormData): Promise<{
 
     // Pastikan komunitas ada di tabel public.komunitas untuk foreign key
     const validKomId = toValidKomunitasUUID(komunitasId);
-    const { data: dbKomCheck } = await supabase
-      .from("komunitas")
-      .select("id")
-      .eq("id", validKomId)
-      .maybeSingle();
+    const idempotencyKey = formData.get("idempotencyKey")?.toString()?.trim() || null;
+    const signatureKey = `ats:create:${user.id}:${validKomId}:${normalizeIdentityPart(namaLengkap)}:${tanggalLahir}`;
 
-    if (!dbKomCheck) {
-      const seedItem = findOrGenerateKomunitasSeed(komunitasId);
-      await supabase.from("komunitas").upsert({
-        id: validKomId,
-        nama: komunitasNama || seedItem?.nama || "Komunitas Warga",
-        nama_komunitas: komunitasNama || seedItem?.nama || "Komunitas Warga",
-        jenis: seedItem?.jenis || "warga_kita",
-        jenis_komunitas: seedItem?.jenis || "warga_kita",
-        kecamatan: kecamatan || seedItem?.kecamatan || "Tegal Selatan",
-        kelurahan: kelurahan || seedItem?.kelurahan || "Randugunting",
-        rw: rw || seedItem?.rw || "01",
-        rt: rt || seedItem?.rt || "01",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
-    }
+    return await withServerIdempotency({
+      idempotencyKey: idempotencyKey ? `ats:create:${user.id}:${idempotencyKey}` : null,
+      signatureKey,
+      execute: async () => {
+        // Cek duplikasi wajar pada ATS aktif di komunitas yang sama
+        const { data: candidateDupes } = await supabase
+          .from("data_anak")
+          .select(DATA_ATS_ROW_COLUMNS)
+          .eq("komunitas_id", validKomId)
+          .eq("tanggal_lahir", tanggalLahir)
+          .limit(25);
 
-    // Format alasan_sekolah string untuk interoperabilitas database
-    const nowIso = new Date().toISOString();
-    const creatorName =
-      user.user_metadata?.nama_lengkap ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "Pengurus";
-    const keteranganWithActionTags = `${keterangan ? `${keterangan} ` : ""}[SUMBER: TAMBAH_ATS] [DITAMBAHKAN_PADA: ${nowIso}] [DITAMBAHKAN_OLEH: ${creatorName}]`.trim();
+        const activeAtsDupe = (candidateDupes || []).find((row: any) => {
+          const rawAlasan = String(row.alasan_sekolah || "");
+          const isDeleted =
+            row.status_approval === "deleted" || rawAlasan.includes("[DIHAPUS");
+          const isBersekolah =
+            row.is_sekolah === true ||
+            row.status_approval === "bersekolah" ||
+            rawAlasan.includes("[KEMBALI BERSEKOLAH]");
+          if (isDeleted || isBersekolah || !isDataAtsRecord(row)) {
+            return false;
+          }
+          return isMatchingChildIdentity(row, {
+            namaLengkap,
+            tanggalLahir,
+            namaOrangtua,
+          });
+        });
 
-    const formattedAlasan = serializeDataAtsAlasan({
-      keinginanSekolah,
-      alasanTidakSekolah,
-      alamat,
-      rt,
-      rw,
-      kelurahan,
-      kecamatan,
-      jenjangAsal,
-      sekolahSebelumnya,
-      kelasTerakhir,
-      keterangan: keteranganWithActionTags,
+        if (activeAtsDupe) {
+          const createdAgeMs = Date.now() - new Date(activeAtsDupe.created_at || 0).getTime();
+          if (activeAtsDupe.created_by === user.id && createdAgeMs >= 0 && createdAgeMs <= 2 * 60 * 1000) {
+            const parsedDupe = parseAtsDetails(activeAtsDupe.alasan_sekolah);
+            const dupeItem: DataAtsItem = {
+              id: activeAtsDupe.id,
+              nama_lengkap: activeAtsDupe.nama_lengkap || namaLengkap,
+              tanggal_lahir: activeAtsDupe.tanggal_lahir || tanggalLahir,
+              jenis_kelamin: (activeAtsDupe.jenis_kelamin as any) || jenisKelamin,
+              nama_orangtua: activeAtsDupe.nama_orangtua || namaOrangtua,
+              nomor_hp: activeAtsDupe.nomor_hp || nomorHp,
+              tinggal_bersama: activeAtsDupe.tinggal_bersama || tinggalBersama || "Orang Tua",
+              alamat: parsedDupe.alamat || alamat,
+              rt: parsedDupe.rt || rt,
+              rw: parsedDupe.rw || rw,
+              kelurahan: parsedDupe.kelurahan || kelurahan,
+              kecamatan: parsedDupe.kecamatan || kecamatan,
+              jenjang_asal: parsedDupe.jenjangAsal || jenjangAsal,
+              sekolah_sebelumnya: parsedDupe.sekolahSebelumnya || sekolahSebelumnya,
+              kelas_terakhir: parsedDupe.kelasTerakhir || kelasTerakhir,
+              keinginan_sekolah: (parsedDupe.keinginan as any) || keinginanSekolah,
+              alasan_tidak_sekolah: (parsedDupe.alasan as any) || alasanTidakSekolah,
+              keterangan: parsedDupe.keterangan || keterangan,
+              komunitas_id: activeAtsDupe.komunitas_id || komunitasId,
+              status_approval: (activeAtsDupe.status_approval as any) || "pending",
+              validated_by: activeAtsDupe.validated_by || null,
+              validated_at: activeAtsDupe.validated_at || null,
+              created_by: activeAtsDupe.created_by || user.id,
+              created_at: activeAtsDupe.created_at || new Date().toISOString(),
+              latest_ddtk: null,
+              ddtk_history: [],
+            };
+            return {
+              success: true,
+              message: "Data ATS sudah tersimpan sebelumnya.",
+              dataId: activeAtsDupe.id,
+              data: dupeItem,
+            };
+          }
+          return {
+            success: false,
+            message:
+              `Data ATS "${namaLengkap.trim()}" dengan tanggal lahir yang sama sudah terdaftar aktif di komunitas ini. Gunakan menu Edit bila ingin memperbarui data.`,
+          };
+        }
+
+        const { data: dbKomCheck } = await supabase
+          .from("komunitas")
+          .select("id")
+          .eq("id", validKomId)
+          .maybeSingle();
+
+        if (!dbKomCheck) {
+          const seedItem = findOrGenerateKomunitasSeed(komunitasId);
+          await supabase.from("komunitas").upsert({
+            id: validKomId,
+            nama: komunitasNama || seedItem?.nama || "Komunitas Warga",
+            nama_komunitas: komunitasNama || seedItem?.nama || "Komunitas Warga",
+            jenis: seedItem?.jenis || "warga_kita",
+            jenis_komunitas: seedItem?.jenis || "warga_kita",
+            kecamatan: kecamatan || seedItem?.kecamatan || "Tegal Selatan",
+            kelurahan: kelurahan || seedItem?.kelurahan || "Randugunting",
+            rw: rw || seedItem?.rw || "01",
+            rt: rt || seedItem?.rt || "01",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+        }
+
+        // Format alasan_sekolah string untuk interoperabilitas database
+        const nowIso = new Date().toISOString();
+        const creatorName =
+          user.user_metadata?.nama_lengkap ||
+          user.user_metadata?.name ||
+          user.email?.split("@")[0] ||
+          "Pengurus";
+        const keteranganWithActionTags = `${keterangan ? `${keterangan} ` : ""}[SUMBER: TAMBAH_ATS] [DITAMBAHKAN_PADA: ${nowIso}] [DITAMBAHKAN_OLEH: ${creatorName}]`.trim();
+
+        const formattedAlasan = serializeDataAtsAlasan({
+          keinginanSekolah,
+          alasanTidakSekolah,
+          alamat,
+          rt,
+          rw,
+          kelurahan,
+          kecamatan,
+          jenjangAsal,
+          sekolahSebelumnya,
+          kelasTerakhir,
+          keterangan: keteranganWithActionTags,
+        });
+
+        // Simpan ke Supabase Data Anak
+        const atsPayload = {
+          nama_lengkap: namaLengkap,
+          tanggal_lahir: tanggalLahir,
+          jenis_kelamin: jenisKelamin,
+          nama_orangtua: namaOrangtua,
+          nomor_hp: nomorHp,
+          tinggal_bersama: tinggalBersama,
+          jarak_rumah_km: 0,
+          is_sekolah: false,
+          nama_sekolah: "ATS - Anak Tidak Sekolah",
+          alasan_sekolah: formattedAlasan,
+          komunitas_id: validKomId,
+          status_approval: "pending",
+          created_by: user.id,
+          created_at: nowIso,
+        };
+
+        const { data: insertedChild, error: insertError } = await supabase
+          .from("data_anak")
+          .insert(atsPayload)
+          .select(DATA_ATS_ROW_COLUMNS)
+          .single();
+
+        if (insertError || !insertedChild) {
+          return {
+            success: false,
+            message:
+              "Gagal menyimpan data ATS ke database: " +
+              (insertError?.message || "Kesalahan tidak diketahui"),
+          };
+        }
+
+        const newChildId = insertedChild.id;
+
+        revalidatePath(`/komunitas/${komunitasId}/ats`);
+        revalidatePath(`/komunitas/${komunitasId}/data`);
+        revalidatePath(`/komunitas/${komunitasId}`);
+        revalidatePath("/komunitas");
+        revalidatePath("/data-ats");
+        revalidatePath("/data-anak");
+        revalidatePath("/profil");
+        revalidatePath("/");
+        await triggerAtsCacheInvalidation();
+
+        const parsed = parseAtsDetails(insertedChild.alasan_sekolah);
+        const formattedItem: DataAtsItem = {
+          id: insertedChild.id,
+          nama_lengkap: insertedChild.nama_lengkap || namaLengkap,
+          tanggal_lahir: insertedChild.tanggal_lahir || tanggalLahir,
+          jenis_kelamin: (insertedChild.jenis_kelamin as any) || jenisKelamin,
+          nama_orangtua: insertedChild.nama_orangtua || namaOrangtua,
+          nomor_hp: insertedChild.nomor_hp || nomorHp,
+          tinggal_bersama: insertedChild.tinggal_bersama || tinggalBersama || "Orang Tua",
+          alamat: parsed.alamat || alamat,
+          rt: parsed.rt || rt,
+          rw: parsed.rw || rw,
+          kelurahan: parsed.kelurahan || kelurahan,
+          kecamatan: parsed.kecamatan || kecamatan,
+          jenjang_asal: parsed.jenjangAsal || jenjangAsal,
+          sekolah_sebelumnya: parsed.sekolahSebelumnya || sekolahSebelumnya,
+          kelas_terakhir: parsed.kelasTerakhir || kelasTerakhir,
+          keinginan_sekolah: (parsed.keinginan as any) || keinginanSekolah,
+          alasan_tidak_sekolah: (parsed.alasan as any) || alasanTidakSekolah,
+          keterangan: parsed.keterangan || keterangan,
+          komunitas_id: insertedChild.komunitas_id || komunitasId,
+          status_approval: (insertedChild.status_approval as any) || "pending",
+          validated_by: insertedChild.validated_by || null,
+          validated_at: insertedChild.validated_at || null,
+          created_by: insertedChild.created_by || user.id,
+          created_at: insertedChild.created_at || new Date().toISOString(),
+          latest_ddtk: null,
+          ddtk_history: [],
+        };
+
+        return {
+          success: true,
+          message: "Data Anak Tidak Sekolah (ATS) berhasil didaftarkan dan menunggu verifikasi.",
+          dataId: newChildId,
+          data: formattedItem,
+        };
+      },
     });
-
-    // Simpan ke Supabase Data Anak
-    const atsPayload = {
-      nama_lengkap: namaLengkap,
-      tanggal_lahir: tanggalLahir,
-      jenis_kelamin: jenisKelamin,
-      nama_orangtua: namaOrangtua,
-      nomor_hp: nomorHp,
-      tinggal_bersama: tinggalBersama,
-      jarak_rumah_km: 0,
-      is_sekolah: false,
-      nama_sekolah: "ATS - Anak Tidak Sekolah",
-      alasan_sekolah: formattedAlasan,
-      komunitas_id: validKomId,
-      status_approval: "pending",
-      created_by: user.id,
-      created_at: nowIso,
-    };
-
-    const { data: insertedChild, error: insertError } = await supabase
-      .from("data_anak")
-      .insert(atsPayload)
-      .select(`
-        id,
-        nama_lengkap,
-        tanggal_lahir,
-        jenis_kelamin,
-        nama_orangtua,
-        nomor_hp,
-        tinggal_bersama,
-        jarak_rumah_km,
-        is_sekolah,
-        nama_sekolah,
-        alasan_sekolah,
-        komunitas_id,
-        status_approval,
-        validated_by,
-        validated_at,
-        created_by,
-        created_at
-      `)
-      .single();
-
-    if (insertError || !insertedChild) {
-      return {
-        success: false,
-        message:
-          "Gagal menyimpan data ATS ke database: " +
-          (insertError?.message || "Kesalahan tidak diketahui"),
-      };
-    }
-
-    const newChildId = insertedChild.id;
-
-    revalidatePath(`/komunitas/${komunitasId}/ats`);
-    revalidatePath(`/komunitas/${komunitasId}/data`);
-    revalidatePath(`/komunitas/${komunitasId}`);
-    revalidatePath("/komunitas");
-    revalidatePath("/data-ats");
-    revalidatePath("/data-anak");
-    revalidatePath("/profil");
-    revalidatePath("/");
-    await triggerAtsCacheInvalidation();
-
-    const parsed = parseAtsDetails(insertedChild.alasan_sekolah);
-    const formattedItem: DataAtsItem = {
-      id: insertedChild.id,
-      nama_lengkap: insertedChild.nama_lengkap || namaLengkap,
-      tanggal_lahir: insertedChild.tanggal_lahir || tanggalLahir,
-      jenis_kelamin: (insertedChild.jenis_kelamin as any) || jenisKelamin,
-      nama_orangtua: insertedChild.nama_orangtua || namaOrangtua,
-      nomor_hp: insertedChild.nomor_hp || nomorHp,
-      tinggal_bersama: insertedChild.tinggal_bersama || tinggalBersama || "Orang Tua",
-      alamat: parsed.alamat || alamat,
-      rt: parsed.rt || rt,
-      rw: parsed.rw || rw,
-      kelurahan: parsed.kelurahan || kelurahan,
-      kecamatan: parsed.kecamatan || kecamatan,
-      jenjang_asal: parsed.jenjangAsal || jenjangAsal,
-      sekolah_sebelumnya: parsed.sekolahSebelumnya || sekolahSebelumnya,
-      kelas_terakhir: parsed.kelasTerakhir || kelasTerakhir,
-      keinginan_sekolah: (parsed.keinginan as any) || keinginanSekolah,
-      alasan_tidak_sekolah: (parsed.alasan as any) || alasanTidakSekolah,
-      keterangan: parsed.keterangan || keterangan,
-      komunitas_id: insertedChild.komunitas_id || komunitasId,
-      status_approval: (insertedChild.status_approval as any) || "pending",
-      validated_by: insertedChild.validated_by || null,
-      validated_at: insertedChild.validated_at || null,
-      created_by: insertedChild.created_by || user.id,
-      created_at: insertedChild.created_at || new Date().toISOString(),
-      latest_ddtk: null,
-      ddtk_history: [],
-    };
-
-    return {
-      success: true,
-      message: "Data Anak Tidak Sekolah (ATS) berhasil didaftarkan dan menunggu verifikasi.",
-      dataId: newChildId,
-      data: formattedItem,
-    };
   } catch (err: any) {
     console.error("Error createDataAts:", err);
     return {
@@ -799,80 +867,88 @@ export async function updateDataAts(
     });
 
     // Reset status_approval kembali ke "pending" pada setiap perubahan data agar perlu divalidasi ulang di jenjang RT
-    const updatePayload = {
-      nama_lengkap: namaLengkap,
-      tanggal_lahir: tanggalLahir,
-      jenis_kelamin: jenisKelamin,
-      nama_orangtua: namaOrangtua,
-      nomor_hp: nomorHp,
-      tinggal_bersama: tinggalBersama,
-      alasan_sekolah: formattedAlasan,
-      status_approval: "pending" as const,
-      validated_by: null,
-      validated_at: null,
-      updated_at: new Date().toISOString(),
-    };
+    const idempotencyKey = formData.get("idempotencyKey")?.toString()?.trim() || null;
 
-    const { data: updatedData, error: updateError } = await supabase
-      .from("data_anak")
-      .update(updatePayload)
-      .eq("id", dataAtsId)
-      .select(DATA_ATS_ROW_COLUMNS)
-      .single();
+    return await withServerIdempotency({
+      idempotencyKey: idempotencyKey ? `ats:edit:${user.id}:${dataAtsId}:${idempotencyKey}` : null,
+      signatureKey: `ats:edit-inflight:${user.id}:${dataAtsId}`,
+      execute: async () => {
+        const updatePayload = {
+          nama_lengkap: namaLengkap,
+          tanggal_lahir: tanggalLahir,
+          jenis_kelamin: jenisKelamin,
+          nama_orangtua: namaOrangtua,
+          nomor_hp: nomorHp,
+          tinggal_bersama: tinggalBersama,
+          alasan_sekolah: formattedAlasan,
+          status_approval: "pending" as const,
+          validated_by: null,
+          validated_at: null,
+          updated_at: new Date().toISOString(),
+        };
 
-    if (updateError || !updatedData) {
-      return {
-        success: false,
-        message:
-          "Gagal memperbarui data ATS: " +
-          (updateError?.message || "Kesalahan database"),
-      };
-    }
+        const { data: updatedData, error: updateError } = await supabase
+          .from("data_anak")
+          .update(updatePayload)
+          .eq("id", dataAtsId)
+          .select(DATA_ATS_ROW_COLUMNS)
+          .single();
 
-    revalidatePath(`/komunitas/${komunitasId}/ats`);
-    revalidatePath(`/komunitas/${komunitasId}/data`);
-    revalidatePath(`/komunitas/${komunitasId}`);
-    revalidatePath("/komunitas");
-    revalidatePath("/data-ats");
-    revalidatePath("/data-anak");
-    revalidatePath("/profil");
-    revalidatePath("/");
-    await triggerAtsCacheInvalidation();
+        if (updateError || !updatedData) {
+          return {
+            success: false,
+            message:
+              "Gagal memperbarui data ATS: " +
+              (updateError?.message || "Kesalahan database"),
+          };
+        }
 
-    const parsed = parseAtsDetails(updatedData.alasan_sekolah);
-    const formattedItem: DataAtsItem = {
-      id: updatedData.id,
-      nama_lengkap: updatedData.nama_lengkap,
-      tanggal_lahir: updatedData.tanggal_lahir,
-      jenis_kelamin: updatedData.jenis_kelamin,
-      nama_orangtua: updatedData.nama_orangtua,
-      nomor_hp: updatedData.nomor_hp,
-      tinggal_bersama: updatedData.tinggal_bersama || "Orang Tua",
-      alamat: parsed.alamat,
-      rt: parsed.rt,
-      rw: parsed.rw,
-      kelurahan: parsed.kelurahan,
-      kecamatan: parsed.kecamatan,
-      jenjang_asal: parsed.jenjangAsal,
-      sekolah_sebelumnya: parsed.sekolahSebelumnya,
-      kelas_terakhir: parsed.kelasTerakhir,
-      keinginan_sekolah: parsed.keinginan,
-      alasan_tidak_sekolah: parsed.alasan,
-      keterangan: parsed.keterangan,
-      komunitas_id: updatedData.komunitas_id,
-      status_approval: "pending",
-      validated_by: null,
-      validated_at: null,
-      created_by: updatedData.created_by,
-      created_at: updatedData.created_at,
-      updated_at: updatedData.updated_at,
-    };
+        revalidatePath(`/komunitas/${komunitasId}/ats`);
+        revalidatePath(`/komunitas/${komunitasId}/data`);
+        revalidatePath(`/komunitas/${komunitasId}`);
+        revalidatePath("/komunitas");
+        revalidatePath("/data-ats");
+        revalidatePath("/data-anak");
+        revalidatePath("/profil");
+        revalidatePath("/");
+        await triggerAtsCacheInvalidation();
 
-    return {
-      success: true,
-      message: "Data ATS berhasil diperbarui dan status kembali Menunggu Validasi RT.",
-      data: formattedItem,
-    };
+        const parsed = parseAtsDetails(updatedData.alasan_sekolah);
+        const formattedItem: DataAtsItem = {
+          id: updatedData.id,
+          nama_lengkap: updatedData.nama_lengkap,
+          tanggal_lahir: updatedData.tanggal_lahir,
+          jenis_kelamin: updatedData.jenis_kelamin,
+          nama_orangtua: updatedData.nama_orangtua,
+          nomor_hp: updatedData.nomor_hp,
+          tinggal_bersama: updatedData.tinggal_bersama || "Orang Tua",
+          alamat: parsed.alamat,
+          rt: parsed.rt,
+          rw: parsed.rw,
+          kelurahan: parsed.kelurahan,
+          kecamatan: parsed.kecamatan,
+          jenjang_asal: parsed.jenjangAsal,
+          sekolah_sebelumnya: parsed.sekolahSebelumnya,
+          kelas_terakhir: parsed.kelasTerakhir,
+          keinginan_sekolah: parsed.keinginan,
+          alasan_tidak_sekolah: parsed.alasan,
+          keterangan: parsed.keterangan,
+          komunitas_id: updatedData.komunitas_id,
+          status_approval: "pending",
+          validated_by: null,
+          validated_at: null,
+          created_by: updatedData.created_by,
+          created_at: updatedData.created_at,
+          updated_at: updatedData.updated_at,
+        };
+
+        return {
+          success: true,
+          message: "Data ATS berhasil diperbarui dan status kembali Menunggu Validasi RT.",
+          data: formattedItem,
+        };
+      },
+    });
   } catch (err: any) {
     console.error("Error updateDataAts:", err);
     return {
