@@ -95,6 +95,7 @@ export default async function AdminLayout({
 
         {/* Horizontal Scrollable Navigation Tabs Filtered by Role */}
         <AdminNavTabs
+          isSuperAdmin={isSuperAdmin}
           isSuperOrAdminPusat={isSuperOrAdminPusat}
           isAdminKota={isAdminKota}
           tierLevel={userAdminInfo.tierLevel}

@@ -4,6 +4,7 @@ import {
   User,
   Mail,
   ShieldCheck,
+  Shield,
   Crown,
   LogOut,
   Building2,
@@ -15,15 +16,13 @@ import {
   ArrowRight,
   Sparkles,
   Users,
+  Package,
+  ClipboardList,
+  Trash2,
 } from "lucide-react";
 import { createClient, createAdminClient } from "@/utils/supabase/server";
 import { logoutUser } from "@/app/actions/auth";
 import { getRegisteredUsers } from "@/app/actions/pertemanan";
-import { CleanupTestDataTool } from "@/components/admin/cleanup-test-data-tool";
-import { AdminBidangManagementCard } from "@/components/admin/admin-bidang-management-card";
-import { KomunitasManagementTools } from "@/components/admin/komunitas-management-tools";
-import { AdminUserManagementCard } from "@/components/admin/super-admin-warga-monitoring-tool";
-import { AdminPanelControlSection } from "@/components/admin/admin-panel-control-section";
 import {
   formatPeranDisplay,
   isRoleAdmin,
@@ -50,12 +49,26 @@ interface ProfilePageProps {
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const resolvedSearchParams = await searchParams;
   const requestedSection = resolvedSearchParams?.section;
-  if (
-    requestedSection === "pusat_verifikasi" ||
-    requestedSection === "monitoring_wilayah" ||
-    requestedSection === "permohonan_warga"
-  ) {
-    redirect("/admin/verifikasi");
+  if (requestedSection) {
+    if (
+      requestedSection === "pusat_verifikasi" ||
+      requestedSection === "monitoring_wilayah" ||
+      requestedSection === "permohonan_warga"
+    ) {
+      redirect("/admin/verifikasi");
+    }
+    if (requestedSection === "kelola_pengguna") {
+      redirect("/admin/pengguna");
+    }
+    if (requestedSection === "admin_bidang") {
+      redirect("/admin/bidang");
+    }
+    if (requestedSection === "kelola_komunitas") {
+      redirect("/admin/komunitas");
+    }
+    if (requestedSection === "pembersih_data") {
+      redirect("/admin/sistem");
+    }
   }
 
   const supabase = await createClient();
@@ -195,23 +208,30 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     }
   }
 
-  // 3. Ambil data komunitas user, daftar pengguna terdaftar, dan komunitas buatan admin
-  const [
-    userJoinedResult,
-    registeredUsersResult,
-    createdKomunitasResult,
-  ] = await Promise.all([
+  // 3. Ambil data komunitas user dan komunitas buatan admin
+  const [userJoinedResult, createdKomunitasResult] = await Promise.all([
     supabase
       .from("anggota_komunitas")
       .select("id, komunitas_id, peran, peran_diajukan, status, created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
-    getRegisteredUsers(),
     supabase
       .from("komunitas")
       .select("id, nama, jenis, kecamatan, kelurahan, rw, rt, lokasi, deskripsi, created_by")
       .eq("created_by", user.id),
   ]);
+
+  const hasAdminOrCreatorRole =
+    isSuperAdmin ||
+    isAdminPusatUser ||
+    (createdKomunitasResult.data?.length || 0) > 0 ||
+    (userJoinedResult.data || []).some(
+      (r: any) => r.status === "approved" && isRoleAdmin(r.peran)
+    );
+
+  const registeredUsersResult = hasAdminOrCreatorRole
+    ? await getRegisteredUsers()
+    : { users: [] };
 
   const rawUserCommunities = [...(userJoinedResult.data || [])].filter((r: any) => {
     // Pastikan RA Permata Hati Kejambon tidak pernah tampil di profil Admin Pusat (Jarimas Indonesia)
@@ -654,141 +674,127 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         registeredUsers={registeredUsersResult.users || []}
       />
 
-      {/* SECTION: Kartu Pintasan Portal Admin Terpadu & Pusat Verifikasi */}
+      {/* SECTION: Kartu Akses Cepat Portal Admin Terpadu (Murni Pengarah ke /admin/*) */}
       {userAdminInfo.isAdmin && (
-        <section className="rounded-xl border border-primary/25 bg-gradient-to-r from-primary/5 via-card to-secondary/5 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-bold text-foreground">
-                  Portal Admin Terpadu — Pusat Verifikasi
-                </h2>
-                <span className="rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
-                  {userAdminInfo.tierBadgeLabel}
-                </span>
+        <section className="rounded-xl border border-primary/25 bg-gradient-to-br from-primary/5 via-card to-secondary/5 p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+                <ShieldCheck className="h-5 w-5" />
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Kelola permohonan peran &amp; verifikasi warga ({userAdminInfo.wilayahLabel || "Wilayah / Lembaga Binaan"}) kini dipusatkan di Portal Admin Terpadu.
-              </p>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-foreground">
+                    Portal Admin Terpadu JARIMAS-ID
+                  </h2>
+                  <span className="rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
+                    {userAdminInfo.tierBadgeLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Seluruh alat kendali admin ({userAdminInfo.wilayahLabel || "Wilayah / Lembaga Binaan"}) kini terintegrasi di Portal Admin Terpadu agar halaman profil tetap ringan.
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+
             <Link
               href="/admin/verifikasi"
-              className="inline-flex min-h-[44px] h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary/90 px-4 text-xs font-bold text-primary-foreground shadow-xs transition-all active:scale-98"
+              className="inline-flex min-h-[44px] h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary/90 px-4 text-xs font-bold text-primary-foreground shadow-xs transition-all active:scale-98 shrink-0"
             >
               <span>Buka Pusat Verifikasi</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
-            {(isSuperAdmin || isAdminPusatUser) && (
-              <Link
-                href="/admin/market"
-                className="inline-flex min-h-[44px] h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted px-3.5 text-xs font-semibold text-foreground transition-colors"
-              >
-                <span>Kelola Market</span>
-              </Link>
-            )}
           </div>
+
+          {/* Pintasan Menu Admin Tambahan Sesuai Wewenang */}
+          {(isSuperAdmin ||
+            isAdminPusatUser ||
+            userAdminInfo.tierLevel === "super_admin" ||
+            userAdminInfo.tierLevel === "admin_pusat" ||
+            userAdminInfo.tierLevel === "admin_kota") && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-3 border-t border-border/70">
+              {(isSuperAdmin ||
+                isAdminPusatUser ||
+                userAdminInfo.tierLevel === "super_admin" ||
+                userAdminInfo.tierLevel === "admin_pusat") && (
+                <Link
+                  href="/admin/pengguna"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-muted/50 transition-colors min-h-[44px]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-primary shrink-0" />
+                    <span>Kelola Pengguna</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                </Link>
+              )}
+
+              <Link
+                href="/admin/bidang"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-muted/50 transition-colors min-h-[44px]"
+              >
+                <span className="flex items-center gap-2">
+                  <Shield className="h-4 w-4 text-primary shrink-0" />
+                  <span>Admin Bidang (6 SPM)</span>
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+              </Link>
+
+              <Link
+                href="/admin/komunitas"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-muted/50 transition-colors min-h-[44px]"
+              >
+                <span className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-primary shrink-0" />
+                  <span>Kelola Komunitas</span>
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+              </Link>
+
+              {(isSuperAdmin ||
+                isAdminPusatUser ||
+                userAdminInfo.tierLevel === "super_admin" ||
+                userAdminInfo.tierLevel === "admin_pusat") && (
+                <>
+                  <Link
+                    href="/admin/market"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-muted/50 transition-colors min-h-[44px]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Package className="h-4 w-4 text-primary shrink-0" />
+                      <span>Kelola Produk Market</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </Link>
+
+                  <Link
+                    href="/admin/pesanan"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-muted/50 transition-colors min-h-[44px]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ClipboardList className="h-4 w-4 text-primary shrink-0" />
+                      <span>Transaksi &amp; Resi</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </Link>
+                </>
+              )}
+
+              {(isSuperAdmin || userAdminInfo.tierLevel === "super_admin") && (
+                <Link
+                  href="/admin/sistem"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 transition-colors min-h-[44px]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Trash2 className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <span>Pembersih Data Uji Coba</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-rose-500" />
+                </Link>
+              )}
+            </div>
+          )}
         </section>
-      )}
-
-      {/* SECTION: Panel Kendali Berjenjang Tambahan (Khusus Super Admin, Admin Pusat & Admin Kota) */}
-      {userAdminInfo.isAdmin && userAdminInfo.panelTitle && (
-        <AdminPanelControlSection
-          panelTitle={userAdminInfo.panelTitle}
-          tierBadgeLabel={userAdminInfo.tierBadgeLabel}
-          defaultSectionId={
-            (userAdminInfo.tierLevel === "super_admin" ||
-             userAdminInfo.tierLevel === "admin_pusat" ||
-             isAdminPusatUser ||
-             isSuperAdmin)
-              ? "kelola_pengguna"
-              : undefined
-          }
-          sections={[
-            // 1. Kelola Seluruh Pengguna & Penempatan Komunitas (Super Admin & Admin Pusat)
-            ...((userAdminInfo.tierLevel === "super_admin" ||
-              userAdminInfo.tierLevel === "admin_pusat" ||
-              isAdminPusatUser ||
-              isSuperAdmin)
-              ? [
-                  {
-                    id: "kelola_pengguna",
-                    label: "Kelola Pengguna",
-                    description: "Penempatan & status komunitas warga",
-                    badgeText: `${registeredUsersResult.users?.length || 0} Pengguna`,
-                    iconName: "users" as const,
-                    content: (
-                      <AdminUserManagementCard
-                        initialUsers={registeredUsersResult.users || []}
-                        currentUserId={user.id}
-                        viewerTier={userAdminInfo.tierLevel}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-
-            // 2. Pengangkatan & Manajemen Admin Bidang (SPM 6 Bidang)
-            ...((userAdminInfo.tierLevel === "super_admin" ||
-              userAdminInfo.tierLevel === "admin_pusat" ||
-              userAdminInfo.tierLevel === "admin_kota")
-              ? [
-                  {
-                    id: "admin_bidang",
-                    label: "Admin Bidang",
-                    description: "Kelola Admin SPM 6 Bidang Layanan",
-                    badgeText: "6 Bidang",
-                    iconName: "shield" as const,
-                    content: (
-                      <AdminBidangManagementCard
-                        registeredUsers={registeredUsersResult.users || []}
-                        currentUserId={user.id}
-                        viewerTier={userAdminInfo.tierLevel}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-
-            // 3. Manajemen Komunitas (Tambah, Cari, Edit, Delete Komunitas)
-            ...((userAdminInfo.tierLevel === "super_admin" ||
-              userAdminInfo.tierLevel === "admin_pusat" ||
-              userAdminInfo.tierLevel === "admin_kota")
-              ? [
-                  {
-                    id: "kelola_komunitas",
-                    label: "Kelola Komunitas",
-                    description: "Pencarian, penambahan & kelola data komunitas",
-                    badgeText: "Komunitas",
-                    iconName: "building" as const,
-                    content: (
-                      <KomunitasManagementTools
-                        registeredUsers={registeredUsersResult.users || []}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-
-            // 4. Pembersih Data Uji Coba: HANYA untuk Super Admin
-            ...(userAdminInfo.tierLevel === "super_admin"
-              ? [
-                  {
-                    id: "pembersih_data",
-                    label: "Pembersih Data",
-                    description: "Bersihkan data test & dummy sistem",
-                    badgeText: "Super Admin",
-                    iconName: "trash" as const,
-                    content: <CleanupTestDataTool />,
-                  },
-                ]
-              : []),
-          ]}
-        />
       )}
     </div>
   );

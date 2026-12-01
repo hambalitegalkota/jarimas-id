@@ -882,6 +882,7 @@ export async function cleanupAllDataAnakAction(): Promise<{
     revalidatePath("/data-anak");
     revalidatePath("/data-ats");
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     revalidatePath("/kabar");
     revalidatePath("/admin");
@@ -955,6 +956,7 @@ export async function cleanupAllKaderAndAnggotaAction(): Promise<{
     revalidatePath("/data-anak");
     revalidatePath("/data-ats");
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     revalidatePath("/kabar");
     revalidatePath("/admin");
@@ -1086,6 +1088,7 @@ export async function cleanupAllTestDataAction(): Promise<{
     revalidatePath("/data-anak");
     revalidatePath("/data-ats");
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     revalidatePath("/kabar");
     revalidatePath("/admin");
@@ -1216,6 +1219,7 @@ export async function cleanupNonSuperAdminDataAction(): Promise<{
     revalidatePath("/data-anak");
     revalidatePath("/data-ats");
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     revalidatePath("/kabar");
     revalidatePath("/admin");
@@ -1332,7 +1336,7 @@ export async function toggleAdminPusatRoleAction(
     const targetName = targetProfile.nama_lengkap || targetProfile.email || "Pengguna";
 
     revalidatePath("/profil");
-    revalidatePath("/admin");
+    revalidatePath("/admin", "layout");
     revalidatePath("/admin/market");
     revalidatePath("/kabar");
 
@@ -1466,7 +1470,7 @@ export async function toggleAdminKotaRoleAction(
     const targetName = targetProfile.nama_lengkap || targetProfile.email || "Pengguna";
 
     revalidatePath("/profil");
-    revalidatePath("/admin");
+    revalidatePath("/admin", "layout");
     revalidatePath(`/komunitas/${kotaKomId}`);
     revalidatePath("/kabar");
 
@@ -1649,7 +1653,7 @@ export async function assignOrRevokeKomunitasAdminAction({
     }
     revalidatePath("/komunitas");
     revalidatePath("/profil");
-    revalidatePath("/admin");
+    revalidatePath("/admin", "layout");
 
     return {
       success: true,
@@ -1880,6 +1884,7 @@ export async function assignUserToKomunitasAction({
     }
 
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     revalidatePath("/kabar");
     revalidatePath(`/komunitas/${komunitasId}`);
@@ -2020,6 +2025,7 @@ export async function removeUserFromKomunitasAction({
     const komName = targetKomunitas?.nama || "Komunitas";
 
     revalidatePath("/profil");
+    revalidatePath("/admin", "layout");
     revalidatePath("/komunitas");
     if (memberTarget.komunitas_id) {
       revalidatePath(`/komunitas/${memberTarget.komunitas_id}`);
