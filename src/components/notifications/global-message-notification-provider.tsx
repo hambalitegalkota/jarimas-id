@@ -88,6 +88,10 @@ export function useGlobalMessageNotification() {
   return context;
 }
 
+export function useOptionalGlobalMessageNotification() {
+  return useContext(GlobalMessageNotificationContext);
+}
+
 function getStoredGroupLastRead(userId: string): Record<string, string> {
   if (typeof window === "undefined" || !userId) return {};
   const map: Record<string, string> = {};
@@ -135,6 +139,7 @@ export function GlobalMessageNotificationProvider({
   // Global Chat Modal State (Direct 1-on-1)
   const [isChatDrawerOpen, setIsChatDrawerOpen] = useState(false);
   const [activeChatTarget, setActiveChatTarget] = useState<RegisteredUserItem | null>(null);
+  const lastSyncedPathRef = useRef<string | null>(null);
 
   // Global Group Chat Modal State
   const [isGroupChatOpen, setIsGroupChatOpen] = useState(false);
@@ -185,6 +190,8 @@ export function GlobalMessageNotificationProvider({
         setUnreadList(res.unreadList || []);
         if (res.currentUserId) {
           setCurrentUserId(res.currentUserId);
+        } else if (res.currentUserId === null) {
+          setCurrentUserId(null);
         }
         if (res.totalUnread === 0) {
           stopTabTitleFlash();
@@ -389,14 +396,8 @@ export function GlobalMessageNotificationProvider({
             setCurrentUserId(user.id);
             refreshUnreadCount();
           } else {
-            setCurrentUserId(null);
-            setTotalUnreadCount(0);
-            setTotalUnreadDirect(0);
-            setTotalUnreadGroup(0);
-            setGroupUnreadCounts({});
-            setUnreadList([]);
-            setActiveNotification(null);
-            setOnlineUserIds(new Set());
+            // Fallback ke pemeriksaan sesi server jika sesi browser belum tersinkron (mis. setelah login Server Action)
+            refreshUnreadCount();
           }
         }
 
@@ -522,6 +523,19 @@ export function GlobalMessageNotificationProvider({
       if (broadcastChannel) broadcastChannel.close();
     };
   }, [handleIncomingMessage, handleIncomingGroupMessage, refreshUnreadCount, currentUserId]);
+
+  // Sinkronkan ulang sesi & jumlah pesan belum dibaca saat berpindah rute (mis. pasca-login Server Action)
+  useEffect(() => {
+    if (isMaintenancePage) return;
+    if (lastSyncedPathRef.current === null) {
+      lastSyncedPathRef.current = pathname;
+      return;
+    }
+    if (lastSyncedPathRef.current !== pathname) {
+      lastSyncedPathRef.current = pathname;
+      refreshUnreadCount();
+    }
+  }, [pathname, isMaintenancePage, refreshUnreadCount]);
 
   const dismissActiveNotification = useCallback(() => {
     setActiveNotification(null);

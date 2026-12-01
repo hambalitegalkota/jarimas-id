@@ -27,6 +27,9 @@ import { PrintButton } from "@/components/ui/print-button";
 import { isSuperAdmin as checkIsSuperAdmin, cn } from "@/lib/utils";
 import type { SortingKabar, VisibilitasKabar } from "@/types/database";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 interface KabarPageProps {
   searchParams: Promise<{
     tab?: string;
@@ -45,13 +48,16 @@ export default async function KabarPage({ searchParams }: KabarPageProps) {
   const currentVisibility =
     (resolvedParams.visibility as "semua" | VisibilitasKabar) || "semua";
 
-  // 1. Ambil feed kabar utama dan daftar percakapan secara paralel
+  // 1. Ambil sesi user aktif langsung & feed kabar/percakapan secara paralel
+  const supabase = await createClient();
   const [
+    authRes,
     feedResult,
     registeredUsersResult,
     convResult,
     groupRoomsResult,
   ] = await Promise.all([
+    supabase.auth.getUser(),
     getKabarFeed({
       sorting: currentSort,
       filterVisibilitas: currentVisibility,
@@ -62,8 +68,13 @@ export default async function KabarPage({ searchParams }: KabarPageProps) {
     getGroupChatRooms(),
   ]);
 
+  const authUser = authRes?.data?.user ?? null;
   const feedItems = feedResult.data;
-  const currentUserId = feedResult.currentUserId || registeredUsersResult.currentUserId;
+  const currentUserId =
+    authUser?.id ||
+    feedResult.currentUserId ||
+    registeredUsersResult.currentUserId ||
+    null;
   const isSuperAdmin = Boolean(feedResult.isSuperAdmin ?? registeredUsersResult.isSuperAdmin);
   const isAdminPusat = Boolean(registeredUsersResult.isAdminPusat ?? (groupRoomsResult as any)?.isAdminPusat);
   const canManageGrupKegiatan = Boolean(currentUserId);

@@ -47,6 +47,7 @@ export function PercakapanHubSection({
 }: PercakapanHubSectionProps) {
   const router = useRouter();
   const {
+    currentUserId: ctxCurrentUserId,
     onlineUserIds,
     isUserOnline,
     totalUnreadDirect: ctxUnreadDirect,
@@ -55,6 +56,7 @@ export function PercakapanHubSection({
     markGroupAsRead,
     markAllMessagesAsRead,
   } = useGlobalMessageNotification();
+  const effectiveUserId = currentUserId || ctxCurrentUserId || null;
   const [subTab, setSubTab] = useState<"pribadi" | "grup">("pribadi");
   const [grupFilterTab, setGrupFilterTab] = useState<"semua" | "kegiatan" | "komunitas">("semua");
   const [searchQuery, setSearchQuery] = useState("");
@@ -108,7 +110,7 @@ export function PercakapanHubSection({
     });
 
   const candidateCitizens = allUsers
-    .filter((u) => u.id !== currentUserId)
+    .filter((u) => u.id !== effectiveUserId)
     .filter((u) => {
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
@@ -226,19 +228,19 @@ export function PercakapanHubSection({
   }, [urlGroupId, rooms]);
 
   useEffect(() => {
-    if (!currentUserId) return;
+    if (!effectiveUserId) return;
     let channel: any = null;
     try {
       const supabase = createClient();
       channel = supabase
-        .channel(`hub_percakapan_sync_${currentUserId}`)
+        .channel(`hub_percakapan_sync_${effectiveUserId}`)
         .on(
           "postgres_changes",
           {
             event: "*",
             schema: "public",
             table: "anggota_komunitas",
-            filter: `user_id=eq.${currentUserId}`,
+            filter: `user_id=eq.${effectiveUserId}`,
           },
           () => {
             router.refresh();
@@ -259,7 +261,7 @@ export function PercakapanHubSection({
         }
       }
     };
-  }, [currentUserId, router]);
+  }, [effectiveUserId, router]);
 
   const handleOpenManageMembers = (e: React.MouseEvent, room: GrupChatRoom) => {
     e.stopPropagation();
@@ -386,7 +388,7 @@ export function PercakapanHubSection({
       {/* 2. KONTEN SUB-TAB AKTIF */}
       {subTab === "pribadi" ? (
         <PercakapanPribadiTab
-          currentUserId={currentUserId}
+          currentUserId={effectiveUserId}
           showNewChatSelector={showNewChatSelector}
           onToggleNewChatSelector={() => setShowNewChatSelector(!showNewChatSelector)}
           candidateCitizens={candidateCitizens}
@@ -403,7 +405,7 @@ export function PercakapanHubSection({
       ) : (
         <PercakapanGrupTab
           canManage={canManage}
-          currentUserId={currentUserId}
+          currentUserId={effectiveUserId}
           isSuperAdmin={isSuperAdmin}
           isAdminPusat={isAdminPusat}
           grupFilterTab={grupFilterTab}
@@ -425,14 +427,14 @@ export function PercakapanHubSection({
         isOpen={!!selectedDirectUser}
         onClose={() => setSelectedDirectUser(null)}
         targetUser={selectedDirectUser}
-        currentUserId={currentUserId}
+        currentUserId={effectiveUserId}
       />
 
       <GroupChatModal
         isOpen={!!selectedGroupRoom}
         onClose={() => setSelectedGroupRoom(null)}
         room={selectedGroupRoom}
-        currentUserId={currentUserId}
+        currentUserId={effectiveUserId}
         allUsers={allUsers}
         canManage={canManage}
       />
@@ -441,7 +443,7 @@ export function PercakapanHubSection({
         isOpen={isCreateGrupModalOpen}
         onClose={() => setIsCreateGrupModalOpen(false)}
         allUsers={allUsers}
-        currentUserId={currentUserId}
+        currentUserId={effectiveUserId}
         onGroupCreated={handleNewGroupCreated}
       />
 
@@ -451,7 +453,7 @@ export function PercakapanHubSection({
         room={managingMembersRoom}
         allUsers={allUsers}
         canManage={canManage}
-        currentUserId={currentUserId}
+        currentUserId={effectiveUserId}
         onMembersUpdated={() => router.refresh()}
       />
 

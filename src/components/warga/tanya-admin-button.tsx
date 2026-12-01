@@ -1,11 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { MessageCircleQuestion, Loader2, Sparkles } from "lucide-react";
+import { MessageCircleQuestion, Loader2 } from "lucide-react";
 import { ChatDrawerModal } from "@/components/warga/chat-drawer-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { getAdminPusatProfile } from "@/app/actions/pertemanan";
+import {
+  getAdminPusatProfile,
+  getTanyaAdminSessionContext,
+} from "@/app/actions/pertemanan";
+import { createClient } from "@/utils/supabase/client";
+import { useOptionalGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
 import type { RegisteredUserItem } from "@/types/database";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +35,8 @@ const FALLBACK_ADMIN_PUSAT: RegisteredUserItem = {
       nama: "Admin Pusat Jarimas Indonesia",
       jenis: "warga_kita",
       peran: "Admin Pusat",
-    },],
+    },
+  ],
 };
 
 const FALLBACK_SUPER_ADMIN: RegisteredUserItem = {
@@ -46,7 +52,8 @@ const FALLBACK_SUPER_ADMIN: RegisteredUserItem = {
       nama: "Super Admin Jarimas",
       jenis: "warga_kita",
       peran: "Super Admin",
-    },],
+    },
+  ],
 };
 
 export function TanyaAdminButton({
@@ -57,6 +64,13 @@ export function TanyaAdminButton({
   showTextOnMobile = false,
 }: TanyaAdminButtonProps) {
   const router = useRouter();
+  const notifContext = useOptionalGlobalMessageNotification();
+  const contextUserId = notifContext?.currentUserId ?? null;
+
+  const [clientUserId, setClientUserId] = useState<string | null>(null);
+  const [serverVerifiedUserId, setServerVerifiedUserId] = useState<string | null>(null);
+  const [hasSignedOut, setHasSignedOut] = useState(false);
+
   const [isOpen, setIsOpen] = useState(false);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -64,15 +78,109 @@ export function TanyaAdminButton({
     adminPusatInitial || null
   );
 
+  // Sinkronkan status logout ketika prop currentUserId baru diterima dari server
+  useEffect(() => {
+    if (currentUserId) {
+      setHasSignedOut(false);
+    }
+  }, [currentUserId]);
+
+  // Sinkronkan dengan sesi Supabase browser + perubahan auth (login/logout)
+  useEffect(() => {
+    let isMounted = true;
+    const supabase = createClient();
+
+    supabase.auth
+      .getUser()
+      .then(({ data: { user } }) => {
+        if (!isMounted) return;
+        if (user?.id) {
+          setClientUserId(user.id);
+          setHasSignedOut(false);
+        }
+      })
+      .catch(() => {
+        // Fallback ke prop / context / verifikasi server saat klik
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
+      if (event === "SIGNED_OUT") {
+        setClientUserId(null);
+        setServerVerifiedUserId(null);
+        setHasSignedOut(true);
+        setIsOpen(false);
+      } else if (session?.user?.id) {
+        setClientUserId(session.user.id);
+        setHasSignedOut(false);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // Prioritas sumber identitas pengguna aktif yang konsisten antara server & client
+  const resolvedUserId = hasSignedOut
+    ? null
+    : currentUserId || serverVerifiedUserId || contextUserId || clientUserId || null;
+
+  const resolveRecipientForUser = (
+    userId: string,
+    adminProfile: RegisteredUserItem | null
+  ): RegisteredUserItem => {
+    const candidate = adminProfile || FALLBACK_ADMIN_PUSAT;
+    return userId === candidate.id ? FALLBACK_SUPER_ADMIN : candidate;
+  };
+
   const handleClick = async () => {
-    // 1. Pengguna belum registrasi / login
-    if (!currentUserId) {
+    let activeUserId = resolvedUserId;
+    let admin = targetAdmin;
+
+    // 1. Jika status login belum terlihat di state lokal (mis. prop cache/terlambat sinkron),
+    // verifikasi ulang sesi aktif di browser maupun server sebelum menganggap pengguna belum login
+    if (!activeUserId) {
+      setIsLoading(true);
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+
+        if (user?.id) {
+          activeUserId = user.id;
+          setClientUserId(user.id);
+          setHasSignedOut(false);
+        } else {
+          const sessionCtx = await getTanyaAdminSessionContext();
+          if (sessionCtx.currentUserId) {
+            activeUserId = sessionCtx.currentUserId;
+            setServerVerifiedUserId(sessionCtx.currentUserId);
+            setHasSignedOut(false);
+            if (!admin && sessionCtx.adminProfile) {
+              admin = sessionCtx.adminProfile;
+              setTargetAdmin(admin);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("Gagal memverifikasi sesi Tanya Admin:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    // Pengguna benar-benar belum registrasi / login
+    if (!activeUserId) {
       setShowLoginPrompt(true);
       return;
     }
 
     // 2. Ambil profil admin pusat jika belum tersedia
-    let admin = targetAdmin;
     if (!admin) {
       setIsLoading(true);
       try {
@@ -88,14 +196,12 @@ export function TanyaAdminButton({
       }
     }
 
-    // 3. Jika pengguna yang sedang login adalah Admin Pusat itu sendiri, alihkan ke Super Admin
-    if (admin && currentUserId === admin.id) {
-      admin = FALLBACK_SUPER_ADMIN;
-      setTargetAdmin(admin);
-    }
-
     setIsOpen(true);
   };
+
+  const activeTargetUser = resolvedUserId
+    ? resolveRecipientForUser(resolvedUserId, targetAdmin)
+    : targetAdmin || FALLBACK_ADMIN_PUSAT;
 
   return (
     <>
@@ -152,8 +258,8 @@ export function TanyaAdminButton({
         <ChatDrawerModal
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
-          targetUser={targetAdmin || FALLBACK_ADMIN_PUSAT}
-          currentUserId={currentUserId || null}
+          targetUser={activeTargetUser}
+          currentUserId={resolvedUserId}
         />
       )}
 
@@ -173,4 +279,3 @@ export function TanyaAdminButton({
     </>
   );
 }
-
