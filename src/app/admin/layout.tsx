@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ShieldAlert, ArrowLeft, Store } from "lucide-react";
+import { ShieldAlert, Home, User, Store } from "lucide-react";
 import { getAdminPortalContext } from "@/lib/admin-session";
 import { PrintButton } from "@/components/ui/print-button";
 import { AdminNavTabs } from "@/components/admin/admin-nav-tabs";
@@ -67,7 +67,7 @@ export default async function AdminLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PrintButton
               variant="outline"
               size="sm"
@@ -77,18 +77,28 @@ export default async function AdminLayout({
             {isSuperOrAdminPusat && (
               <Link
                 href="/market"
-                className="inline-flex min-h-[44px] h-11 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted hover:border-primary/40 transition-colors shadow-xs"
+                title="Lihat Toko Jarimas Market"
+                className="hidden sm:inline-flex min-h-[44px] h-11 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted hover:border-primary/40 transition-colors shadow-xs"
               >
-                <Store className="h-4 w-4 text-primary" />
-                <span className="hidden sm:inline">Lihat Toko</span>
+                <Store className="h-4 w-4 text-primary shrink-0" />
+                <span className="hidden md:inline">Lihat Toko</span>
               </Link>
             )}
             <Link
               href="/profil"
-              className="inline-flex min-h-[44px] h-11 items-center gap-1.5 rounded-lg bg-muted px-3.5 text-xs font-semibold text-foreground hover:bg-muted/80 transition-colors shadow-xs"
+              title="Kembali ke Profil Saya"
+              className="inline-flex min-h-[44px] h-11 items-center gap-1.5 rounded-lg bg-muted px-3 sm:px-3.5 text-xs font-semibold text-foreground hover:bg-muted/80 transition-colors shadow-xs"
             >
-              <ArrowLeft className="h-4 w-4 text-muted-foreground" />
-              <span className="hidden sm:inline">Profil Saya</span>
+              <User className="h-4 w-4 text-muted-foreground shrink-0" />
+              <span className="hidden sm:inline">Profil</span>
+            </Link>
+            <Link
+              href="/"
+              title="Kembali ke Beranda Warga"
+              className="inline-flex min-h-[44px] h-11 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 sm:px-3.5 text-xs font-bold text-primary hover:bg-primary/15 transition-colors shadow-xs"
+            >
+              <Home className="h-4 w-4 shrink-0" />
+              <span>Beranda</span>
             </Link>
           </div>
         </div>
@@ -103,7 +113,7 @@ export default async function AdminLayout({
       </header>
 
       {/* Main Admin Content */}
-      <main className="container mx-auto max-w-6xl px-4 py-6 pb-24">
+      <main className="container mx-auto max-w-6xl px-4 py-6 pb-10">
         {children}
       </main>
     </div>

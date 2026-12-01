@@ -323,6 +323,10 @@ export default async function HomePage() {
             </div>
           ) : (
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <TanyaAdminButton
+                currentUserId={null}
+                showTextOnMobile={false}
+              />
               <Link
                 href="/login"
                 className="inline-flex min-h-[36px] sm:min-h-[40px] items-center justify-center rounded-lg border border-border bg-card hover:bg-muted px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-foreground transition-all active:scale-95 shadow-xs whitespace-nowrap"

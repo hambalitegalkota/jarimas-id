@@ -23,6 +23,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { ChatDrawerModal } from "@/components/warga/chat-drawer-modal";
+import { TanyaAdminButton } from "@/components/warga/tanya-admin-button";
 import { GroupChatModal } from "./group-chat-modal";
 import { CreateGrupKegiatanModal } from "./create-grup-kegiatan-modal";
 import { ManageGrupMembersModal } from "./manage-grup-members-modal";
@@ -383,9 +384,9 @@ export function PercakapanHubSection({
       {subTab === "pribadi" && (
         <div className="space-y-3">
           {/* Quick Action: Mulai Chat Baru */}
-          <div className="flex items-center justify-between p-3 sm:p-4 rounded-lg bg-card border border-border shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-4 rounded-lg bg-card border border-border shadow-xs">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold shadow-2xs">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold shadow-2xs">
                 <MessageCircle className="h-4 w-4" />
               </div>
               <div>
@@ -393,19 +394,25 @@ export function PercakapanHubSection({
                   Ingin Memulai Obrolan Baru?
                 </h4>
                 <p className="text-2xs sm:text-xs text-muted-foreground">
-                  Kirim pesan pribadi langsung ke tetangga, kader posyandu, atau pengurus RT/RW.
+                  Kirim pesan pribadi langsung ke tetangga, kader posyandu, pengurus RT/RW, atau Tanya Admin Pusat.
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowNewChatSelector(!showNewChatSelector)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all active:scale-95 cursor-pointer shadow-xs shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{showNewChatSelector ? "Tutup" : "Pilih Kontak"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <TanyaAdminButton
+                currentUserId={currentUserId}
+                showTextOnMobile={true}
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewChatSelector(!showNewChatSelector)}
+                className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all active:scale-95 cursor-pointer shadow-xs shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{showNewChatSelector ? "Tutup" : "Pilih Kontak"}</span>
+              </button>
+            </div>
           </div>
 
           {/* New Chat Contact Selector Grid (if opened) */}

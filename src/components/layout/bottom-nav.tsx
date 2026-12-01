@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Home, Users, ShoppingBag, MessageSquare, User, MessageCircleQuestion } from "lucide-react";
-import { TanyaAdminButton } from "@/components/warga/tanya-admin-button";
+import { Home, Users, ShoppingBag, MessageSquare, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGlobalMessageNotification } from "@/components/notifications/global-message-notification-provider";
 
@@ -12,9 +11,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string | number;
-  badgeVariant?: "danger" | "emerald" | "amber";
   isActive: (pathname: string) => boolean;
-  isTanyaAdmin?: boolean;
 }
 
 // Flag status fitur Market (Set ke `true` jika fitur Market siap diluncurkan ke publik)
@@ -23,21 +20,22 @@ export const SHOW_MARKET_FEATURE = true;
 export function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const { totalUnreadCount, currentUserId, openLatestUnreadConversation } = useGlobalMessageNotification();
+  const { totalUnreadCount, openLatestUnreadConversation } =
+    useGlobalMessageNotification();
 
   const NAV_ITEMS: NavItem[] = [
     {
       label: "Beranda",
       href: "/",
       icon: Home,
-      isActive: (pathname: string) => pathname === "/",
+      isActive: (p: string) => p === "/",
     },
     {
       label: "Komunitas",
       href: "/komunitas",
       icon: Users,
-      isActive: (pathname: string) =>
-        pathname.startsWith("/komunitas") || pathname.startsWith("/kotategal"),
+      isActive: (p: string) =>
+        p.startsWith("/komunitas") || p.startsWith("/kotategal"),
     },
     ...(SHOW_MARKET_FEATURE
       ? [
@@ -45,7 +43,7 @@ export function BottomNav() {
             label: "Market",
             href: "/market",
             icon: ShoppingBag,
-            isActive: (pathname: string) => pathname.startsWith("/market"),
+            isActive: (p: string) => p.startsWith("/market"),
           },
         ]
       : []),
@@ -59,26 +57,18 @@ export function BottomNav() {
             ? "99+"
             : totalUnreadCount
           : undefined,
-      badgeVariant: "danger",
-      isActive: (pathname: string) => pathname.startsWith("/kabar"),
+      isActive: (p: string) => p.startsWith("/kabar"),
     },
     {
       label: "Profil",
       href: "/profil",
       icon: User,
-      isActive: (pathname: string) => pathname.startsWith("/profil"),
-    },
-    {
-      label: "Tanya Admin",
-      href: "#tanya-admin",
-      icon: MessageCircleQuestion,
-      isTanyaAdmin: true,
-      isActive: () => false,
+      isActive: (p: string) => p.startsWith("/profil"),
     },
   ];
 
-  // Jangan render navbar di halaman auth fullscreen tertentu atau halaman maintenance
-  const hideOnPaths = ["/login", "/register", "/maintenance"];
+  // Sembunyikan navbar di halaman auth fullscreen, maintenance, dan Portal Admin (/admin/*)
+  const hideOnPaths = ["/login", "/register", "/maintenance", "/admin"];
   const shouldHide = hideOnPaths.some((path) => pathname.startsWith(path));
 
   if (shouldHide) {
@@ -90,21 +80,17 @@ export function BottomNav() {
       aria-label="Navigasi Utama Bawah"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-md shadow-lg pb-[env(safe-area-inset-bottom,0px)] print:hidden"
     >
-      <div className="mx-auto flex h-16 w-full max-w-md items-center justify-around px-2 sm:max-w-lg md:max-w-xl">
+      <div
+        className={cn(
+          "mx-auto grid h-16 w-full max-w-md items-center px-1 sm:max-w-lg md:max-w-xl",
+          SHOW_MARKET_FEATURE ? "grid-cols-5" : "grid-cols-4"
+        )}
+      >
         {NAV_ITEMS.map((item) => {
-          if (item.isTanyaAdmin) {
-            return (
-              <TanyaAdminButton
-                key="tanya-admin-bottom-nav"
-                currentUserId={currentUserId}
-                variant="nav"
-              />
-            );
-          }
-
           const active = item.isActive(pathname);
           const Icon = item.icon;
-          const hasBadge = item.badge !== undefined && item.badge !== null && item.badge !== 0;
+          const hasBadge =
+            item.badge !== undefined && item.badge !== null && item.badge !== 0;
 
           return (
             <Link
@@ -112,15 +98,13 @@ export function BottomNav() {
               href={item.href}
               aria-current={active ? "page" : undefined}
               onClick={(e) => {
-                if (item.label === "Kabar") {
-                  if (totalUnreadCount > 0) {
-                    e.preventDefault();
-                    router.push("/kabar?tab=percakapan");
-                  }
+                if (item.label === "Kabar" && totalUnreadCount > 0) {
+                  e.preventDefault();
+                  router.push("/kabar?tab=percakapan");
                 }
               }}
               className={cn(
-                "group relative flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-all outline-none",
+                "group relative flex h-full min-h-[44px] w-full flex-col items-center justify-center gap-1 px-1 py-1.5 transition-all outline-none",
                 active
                   ? "text-primary font-extrabold"
                   : hasBadge
@@ -175,7 +159,7 @@ export function BottomNav() {
               {/* Label Text */}
               <span
                 className={cn(
-                  "text-[11px] sm:text-xs tracking-tight transition-colors flex items-center gap-1",
+                  "text-[11px] sm:text-xs tracking-tight transition-colors flex items-center gap-1 truncate max-w-full",
                   active
                     ? "text-primary font-black"
                     : hasBadge
@@ -197,4 +181,3 @@ export function BottomNav() {
 }
 
 export default BottomNav;
-
