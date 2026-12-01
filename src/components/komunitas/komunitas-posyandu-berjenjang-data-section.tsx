@@ -40,6 +40,8 @@ import {
   getPosyanduCakupanRw,
   isDataAnakMatchingKomunitas,
   normalizeWilayah,
+  compactWilayahKey,
+  isWilayahMatch,
   classifyAtsCategory,
   getNumericAgeAts,
 } from "@/lib/data-anak-helpers";
@@ -137,10 +139,10 @@ export function KomunitasPosyanduBerjenjangDataSection({
     return SEED_POSYANDU_TEGAL.filter((p) => {
       const pKec = findKecamatanByKelurahan(p.kelurahan) || p.kecamatan || "";
       if (level === "kelurahan") {
-        return p.kelurahan && p.kelurahan.toLowerCase().trim() === rawKel.toLowerCase();
+        return Boolean(p.kelurahan && isWilayahMatch(p.kelurahan, rawKel));
       }
       if (level === "kecamatan") {
-        return pKec && pKec.toLowerCase().trim() === rawKec.toLowerCase();
+        return Boolean(pKec && isWilayahMatch(pKec, rawKec));
       }
       // Level Kota
       return true;
@@ -151,10 +153,10 @@ export function KomunitasPosyanduBerjenjangDataSection({
   const filteredPosyandus = useMemo(() => {
     return allPosyandusInScope.filter((p) => {
       const pKec = findKecamatanByKelurahan(p.kelurahan) || p.kecamatan || "";
-      if (selectedKecamatan !== "semua" && pKec.toLowerCase().trim() !== selectedKecamatan.toLowerCase().trim()) {
+      if (selectedKecamatan !== "semua" && !isWilayahMatch(pKec, selectedKecamatan)) {
         return false;
       }
-      if (selectedKelurahan !== "semua" && p.kelurahan.toLowerCase().trim() !== selectedKelurahan.toLowerCase().trim()) {
+      if (selectedKelurahan !== "semua" && !isWilayahMatch(p.kelurahan, selectedKelurahan)) {
         return false;
       }
       const cov = getPosyanduCoverageDisplay(p);
@@ -218,7 +220,7 @@ export function KomunitasPosyanduBerjenjangDataSection({
       const cov = getPosyanduCoverageDisplay(p);
       const meta = extractKomunitasMetadata(p);
       const cakupan = getPosyanduCakupanWilayah(p);
-      const pKel = normalizeWilayah(p.kelurahan);
+      const pKel = compactWilayahKey(p.kelurahan);
       const pKec = normalizeWilayah(findKecamatanByKelurahan(p.kelurahan) || p.kecamatan || "");
 
       map.set(p.id, {
@@ -249,8 +251,8 @@ export function KomunitasPosyanduBerjenjangDataSection({
     // 2. Loop Data Anak Usia Dini (Single-Pass O(N) dengan Kandidat Kelurahan Terindeks)
     for (let i = 0; i < dataAnakList.length; i++) {
       const child = dataAnakList[i];
-      const domKel = normalizeWilayah(child.domisili_kelurahan);
-      const kkKel = normalizeWilayah(child.kk_kelurahan);
+      const domKel = compactWilayahKey(child.domisili_kelurahan);
+      const kkKel = compactWilayahKey(child.kk_kelurahan);
 
       const candsDom = domKel ? posyandusByKelurahan.get(domKel) : null;
       const candsKk = kkKel && kkKel !== domKel ? posyandusByKelurahan.get(kkKel) : null;
@@ -306,7 +308,7 @@ export function KomunitasPosyanduBerjenjangDataSection({
     // 3. Loop Data ATS (Single-Pass O(ATS) dengan Kandidat Kelurahan Terindeks)
     for (let i = 0; i < dataAtsList.length; i++) {
       const ats = dataAtsList[i];
-      const atsKel = normalizeWilayah(ats.kelurahan);
+      const atsKel = compactWilayahKey(ats.kelurahan);
       const atsKec = normalizeWilayah(ats.kecamatan);
       const candidateList = atsKel ? posyandusByKelurahan.get(atsKel) || [] : [];
 
@@ -318,7 +320,7 @@ export function KomunitasPosyanduBerjenjangDataSection({
         const cakupan = item.cakupan;
 
         let matches = true;
-        if (item.pKec && atsKec && !item.pKec.includes(atsKec) && !atsKec.includes(item.pKec)) {
+        if (item.pKec && atsKec && !isWilayahMatch(item.pKec, atsKec)) {
           matches = false;
         }
 

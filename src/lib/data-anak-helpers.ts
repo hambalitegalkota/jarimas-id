@@ -24,13 +24,30 @@ export function normalizeWilayah(str?: string | null): string {
   if (!str) return "";
   return str
     .toLowerCase()
-    .replace(/^kecamatan\s+/i, "")
-    .replace(/^kelurahan\s+/i, "")
+    .replace(/^kec(?:amatan)?\.?\s+/i, "")
+    .replace(/^kel(?:urahan)?\.?\s+/i, "")
     .replace(/^desa\s+/i, "")
     .replace(/^kota\s+/i, "")
     .replace(/^kabupaten\s+/i, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function compactWilayahKey(str?: string | null): string {
+  return normalizeWilayah(str).replace(/[^a-z0-9]/g, "");
+}
+
+export function isWilayahMatch(a?: string | null, b?: string | null): boolean {
+  const normA = normalizeWilayah(a);
+  const normB = normalizeWilayah(b);
+  if (!normA || !normB) return false;
+  if (normA === normB || normA.includes(normB) || normB.includes(normA)) {
+    return true;
+  }
+  const compA = compactWilayahKey(a);
+  const compB = compactWilayahKey(b);
+  if (!compA || !compB) return false;
+  return compA === compB || compA.includes(compB) || compB.includes(compA);
 }
 
 export function normalizeRtRwNum(val?: string | null | number): string {
@@ -4937,6 +4954,44 @@ export function isValidSumurpanggangRtRw(
   return rtNum >= 1 && rtNum <= maxRt;
 }
 
+const KELURAHAN_RT_RW_VALIDATORS = [
+  isValidMangkukusumanRtRw,
+  isValidKratonRtRw,
+  isValidKalinyamatKulonRtRw,
+  isValidKejambonRtRw,
+  isValidBandungRtRw,
+  isValidKalinyamatWetanRtRw,
+  isValidKaligangsaRtRw,
+  isValidKeturenRtRw,
+  isValidDebongKulonRtRw,
+  isValidDebongLorRtRw,
+  isValidTunonRtRw,
+  isValidPekaumanRtRw,
+  isValidPanggungRtRw,
+  isValidTegalsariRtRw,
+  isValidMuararejaRtRw,
+  isValidKrandonRtRw,
+  isValidSlerokRtRw,
+  isValidRanduguntingRtRw,
+  isValidMintaragenRtRw,
+  isValidKemandunganRtRw,
+  isValidPesurunganKidulRtRw,
+  isValidCabawanRtRw,
+  isValidSumurpanggangRtRw,
+];
+
+/**
+ * Memvalidasi apakah kombinasi kelurahan, RW, dan RT mematuhi seluruh ketentuan resmi kelurahan di Kota Tegal.
+ */
+export function isAddressValidInTegal(
+  kel?: string | null,
+  rw?: string | null,
+  rt?: string | null
+): boolean {
+  if (!kel) return true;
+  return KELURAHAN_RT_RW_VALIDATORS.every((validator) => validator(kel, rw, rt));
+}
+
 /**
  * Filter logika hierarkis: Apakah data anak sesuai dan harus muncul di komunitas target?
  * Mencakup Komunitas PAUD, Posyandu, RT, RW, Kelurahan, Kecamatan, dan Kabupaten/Kota.
@@ -4952,256 +5007,19 @@ export function isDataAnakMatchingKomunitas(
     return false;
   }
 
-  // Ketentuan Khusus Kelurahan Mangkukusuman: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Mangkukusuman
-  const isDomMangkukusuman = (item.domisili_kelurahan || "").toLowerCase().includes("mangkukusuman");
-  const isKkMangkukusuman = (item.kk_kelurahan || "").toLowerCase().includes("mangkukusuman");
-  if (isDomMangkukusuman && !isValidMangkukusumanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkMangkukusuman && !isValidMangkukusumanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidMangkukusumanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidMangkukusumanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
+  const isDomValid = isAddressValidInTegal(
+    item.domisili_kelurahan,
+    item.domisili_rw,
+    item.domisili_rt
+  );
+  const isKkValid = isAddressValidInTegal(
+    item.kk_kelurahan,
+    item.kk_rw,
+    item.kk_rt
+  );
 
-  // Ketentuan Khusus Kelurahan Kraton: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kraton
-  const isDomKraton = (item.domisili_kelurahan || "").toLowerCase().includes("kraton");
-  const isKkKraton = (item.kk_kelurahan || "").toLowerCase().includes("kraton");
-  if (isDomKraton && !isValidKratonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkKraton && !isValidKratonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Kalinyamat Kulon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kalinyamat Kulon
-  if (
-    !isValidKalinyamatKulonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKalinyamatKulonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Kejambon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kejambon
-  if (
-    !isValidKejambonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKejambonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Bandung: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Bandung
-  if (
-    !isValidBandungRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidBandungRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Kalinyamat Wetan: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kalinyamat Wetan
-  if (
-    !isValidKalinyamatWetanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKalinyamatWetanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Kaligangsa: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kaligangsa
-  if (
-    !isValidKaligangsaRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKaligangsaRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Keturen: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Keturen
-  if (
-    !isValidKeturenRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKeturenRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Debong Kulon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Debong Kulon
-  if (
-    !isValidDebongKulonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidDebongKulonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Debong Lor: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Debong Lor
-  if (
-    !isValidDebongLorRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidDebongLorRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Tunon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Tunon
-  if (
-    !isValidTunonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidTunonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Pekauman: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Pekauman
-  if (
-    !isValidPekaumanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidPekaumanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Panggung: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Panggung
-  if (
-    !isValidPanggungRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidPanggungRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Tegalsari: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Tegalsari
-  if (
-    !isValidTegalsariRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidTegalsariRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-  // Ketentuan Khusus Kelurahan Muarareja: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Muarareja
-  const isDomMuarareja = (item.domisili_kelurahan || "").toLowerCase().includes("muarareja");
-  const isKkMuarareja = (item.kk_kelurahan || "").toLowerCase().includes("muarareja");
-  if (isDomMuarareja && !isValidMuararejaRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkMuarareja && !isValidMuararejaRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidMuararejaRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidMuararejaRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Krandon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Krandon
-  const isDomKrandon = (item.domisili_kelurahan || "").toLowerCase().includes("krandon");
-  const isKkKrandon = (item.kk_kelurahan || "").toLowerCase().includes("krandon");
-  if (isDomKrandon && !isValidKrandonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkKrandon && !isValidKrandonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidKrandonRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKrandonRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Slerok: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Slerok
-  const isDomSlerok = (item.domisili_kelurahan || "").toLowerCase().includes("slerok");
-  const isKkSlerok = (item.kk_kelurahan || "").toLowerCase().includes("slerok");
-  if (isDomSlerok && !isValidSlerokRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkSlerok && !isValidSlerokRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidSlerokRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidSlerokRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Randugunting: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Randugunting
-  const isDomRandugunting = (item.domisili_kelurahan || "").toLowerCase().includes("randugunting");
-  const isKkRandugunting = (item.kk_kelurahan || "").toLowerCase().includes("randugunting");
-  if (isDomRandugunting && !isValidRanduguntingRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkRandugunting && !isValidRanduguntingRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidRanduguntingRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidRanduguntingRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Mintaragen: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Mintaragen
-  const isDomMintaragen = (item.domisili_kelurahan || "").toLowerCase().includes("mintaragen");
-  const isKkMintaragen = (item.kk_kelurahan || "").toLowerCase().includes("mintaragen");
-  if (isDomMintaragen && !isValidMintaragenRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkMintaragen && !isValidMintaragenRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidMintaragenRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidMintaragenRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Kemandungan: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kemandungan
-  const isDomKemandungan = (item.domisili_kelurahan || "").toLowerCase().includes("kemandungan");
-  const isKkKemandungan = (item.kk_kelurahan || "").toLowerCase().includes("kemandungan");
-  if (isDomKemandungan && !isValidKemandunganRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkKemandungan && !isValidKemandunganRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidKemandunganRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidKemandunganRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Pesurungan Kidul: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Pesurungan Kidul
-  const isDomPesurunganKidul = (item.domisili_kelurahan || "").toLowerCase().includes("pesurungan kidul");
-  const isKkPesurunganKidul = (item.kk_kelurahan || "").toLowerCase().includes("pesurungan kidul");
-  if (isDomPesurunganKidul && !isValidPesurunganKidulRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkPesurunganKidul && !isValidPesurunganKidulRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidPesurunganKidulRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidPesurunganKidulRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Cabawan: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Cabawan
-  const isDomCabawan = (item.domisili_kelurahan || "").toLowerCase().includes("cabawan");
-  const isKkCabawan = (item.kk_kelurahan || "").toLowerCase().includes("cabawan");
-  if (isDomCabawan && !isValidCabawanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkCabawan && !isValidCabawanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidCabawanRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidCabawanRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
-    return false;
-  }
-
-  // Ketentuan Khusus Kelurahan Sumurpanggang: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Sumurpanggang
-  const isDomSumurpanggang = (item.domisili_kelurahan || "").toLowerCase().includes("sumurpanggang");
-  const isKkSumurpanggang = (item.kk_kelurahan || "").toLowerCase().includes("sumurpanggang");
-  if (isDomSumurpanggang && !isValidSumurpanggangRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt)) {
-    return false;
-  }
-  if (isKkSumurpanggang && !isValidSumurpanggangRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)) {
-    return false;
-  }
-  if (
-    !isValidSumurpanggangRtRw(item.domisili_kelurahan, item.domisili_rw, item.domisili_rt) &&
-    !isValidSumurpanggangRtRw(item.kk_kelurahan, item.kk_rw, item.kk_rt)
-  ) {
+  // Jika alamat domisili maupun KK sama-sama tidak valid terhadap aturan RT/RW resmi, abaikan record
+  if (!isDomValid && !isKkValid) {
     return false;
   }
 
@@ -5259,8 +5077,8 @@ export function isDataAnakMatchingKomunitas(
         if (hasOtherKelWithSameBase) {
           const domKel = normalizeWilayah(item.domisili_kelurahan);
           const kkKel = normalizeWilayah(item.kk_kelurahan);
-          const isDomMatch = domKel && (domKel === kKelTarget || domKel.includes(kKelTarget) || kKelTarget.includes(domKel));
-          const isKkMatch = kkKel && (kkKel === kKelTarget || kkKel.includes(kKelTarget) || kKelTarget.includes(kkKel));
+          const isDomMatch = Boolean(domKel) && isWilayahMatch(domKel, kKelTarget);
+          const isKkMatch = Boolean(kkKel) && isWilayahMatch(kkKel, kKelTarget);
           if (!isDomMatch && !isKkMatch) {
             return false;
           }
@@ -5271,17 +5089,17 @@ export function isDataAnakMatchingKomunitas(
     return false;
   }
 
-  // Normalisasi data wilayah domisili anak
-  const domKec = normalizeWilayah(item.domisili_kecamatan);
-  const domKel = normalizeWilayah(item.domisili_kelurahan);
-  const domRw = normalizeRtRwNum(item.domisili_rw);
-  const domRt = normalizeRtRwNum(item.domisili_rt);
+  // Normalisasi data wilayah domisili anak (hanya dipakai jika lolos validasi RT/RW resmi)
+  const domKec = isDomValid ? normalizeWilayah(item.domisili_kecamatan) : "";
+  const domKel = isDomValid ? normalizeWilayah(item.domisili_kelurahan) : "";
+  const domRw = isDomValid ? normalizeRtRwNum(item.domisili_rw) : "";
+  const domRt = isDomValid ? normalizeRtRwNum(item.domisili_rt) : "";
 
-  // Normalisasi data wilayah KK anak
-  const kkKec = normalizeWilayah(item.kk_kecamatan);
-  const kkKel = normalizeWilayah(item.kk_kelurahan);
-  const kkRw = normalizeRtRwNum(item.kk_rw);
-  const kkRt = normalizeRtRwNum(item.kk_rt);
+  // Normalisasi data wilayah KK anak (hanya dipakai jika lolos validasi RT/RW resmi)
+  const kkKec = isKkValid ? normalizeWilayah(item.kk_kecamatan) : "";
+  const kkKel = isKkValid ? normalizeWilayah(item.kk_kelurahan) : "";
+  const kkRw = isKkValid ? normalizeRtRwNum(item.kk_rw) : "";
+  const kkRt = isKkValid ? normalizeRtRwNum(item.kk_rt) : "";
 
   // Normalisasi data wilayah komunitas target
   const targetKec = normalizeWilayah(targetMeta?.rawKec || targetKomunitas?.kecamatan);
@@ -5289,18 +5107,18 @@ export function isDataAnakMatchingKomunitas(
   const targetRw = normalizeRtRwNum(targetMeta?.rawRw || targetKomunitas?.rw);
   const targetRt = normalizeRtRwNum(targetMeta?.rawRt || targetKomunitas?.rt);
 
-  // Helper matching wilayah (bisa cocok via Domisili ATAU KK)
+  // Helper matching wilayah (bisa cocok via Domisili ATAU KK, toleran terhadap spasi & singkatan)
   const isKecMatch = (kec: string) =>
     !targetKec ||
     targetKec === "kota tegal" ||
     targetKec === "semua" ||
-    (Boolean(kec) && (kec === targetKec || kec.includes(targetKec) || targetKec.includes(kec)));
+    (Boolean(kec) && isWilayahMatch(kec, targetKec));
 
   const isKelMatch = (kel: string) =>
     !targetKel ||
     targetKel === "semua" ||
     targetKel === "semua kelurahan" ||
-    (Boolean(kel) && (kel === targetKel || kel.includes(targetKel) || targetKel.includes(kel)));
+    (Boolean(kel) && isWilayahMatch(kel, targetKel));
 
   // Cek lokasi PAUD tempat anak terdaftar (jika bersekolah di PAUD / nama_sekolah terisi)
   const paudLoc = findPaudLocation(item.nama_sekolah || item.komunitas_id);

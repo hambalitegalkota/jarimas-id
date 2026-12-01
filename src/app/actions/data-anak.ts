@@ -21,6 +21,7 @@ import {
   isKomunitasLayananPaud,
   findPosyanduForChild,
   findPaudForChild,
+  normalizeWilayah,
 } from "@/lib/data-anak-helpers";
 import { RAW_PAUD_PKBM_TEGAL } from "@/lib/constants/seed-paud-tegal";
 import { SEED_RA_SYIARUL_ISLAM_STUDENTS } from "@/lib/constants/seed-ra-students";
@@ -32,11 +33,101 @@ import type {
 import { invalidateRekapDataAnakCache } from "@/app/actions/rekap-data-anak";
 import { invalidateCekProgresCache } from "@/app/actions/cek-progres";
 
+const DATA_ANAK_COUNT_COLUMNS =
+  "id,nama_lengkap,nama_sekolah,is_sekolah,alasan_sekolah,komunitas_id,status_approval,is_updated_by_paud,terakhir_diperbarui_at,diperbarui_oleh,created_at";
+
+const DATA_ANAK_FULL_COLUMNS =
+  "id,nama_lengkap,tanggal_lahir,jenis_kelamin,nama_orangtua,nomor_hp,tinggal_bersama,jarak_rumah_km,is_sekolah,nama_sekolah,alasan_sekolah,komunitas_id,status_approval,validated_by,validated_at,is_updated_by_paud,terakhir_diperbarui_at,diperbarui_oleh,created_by,created_at,updated_at";
+
 let cachedTegalCityDataAnak: {
   timestamp: number;
+  countOnly: boolean;
   data: any[];
 } | null = null;
 const CACHE_TEGAL_CITY_TTL_MS = 60 * 1000; // 60 detik
+
+async function fetchPaginatedDataAnakSlice(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  selectFields: string,
+  filterMode: "sekolah" | "non_sekolah_kk"
+): Promise<any[]> {
+  const CHUNK_SIZE = 1000;
+  const MAX_PAGES = 20;
+  const rows: any[] = [];
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * CHUNK_SIZE;
+    const to = from + CHUNK_SIZE - 1;
+    let q = supabase
+      .from("data_anak")
+      .select(selectFields)
+      .neq("status_approval", "deleted");
+
+    if (filterMode === "sekolah") {
+      q = q.eq("is_sekolah", true);
+    } else {
+      q = q.eq("is_sekolah", false).ilike("alasan_sekolah", "%[KK_KAB:%");
+    }
+
+    const { data: chunk, error } = await q
+      .order("created_at", { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      throw error;
+    }
+    if (!chunk || chunk.length === 0) {
+      break;
+    }
+    rows.push(...chunk);
+    if (chunk.length < CHUNK_SIZE) {
+      break;
+    }
+  }
+
+  return rows;
+}
+
+async function fetchAllNonAtsChildrenCached(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  selectFields: string,
+  countOnly: boolean
+): Promise<any[]> {
+  if (
+    cachedTegalCityDataAnak &&
+    Date.now() - cachedTegalCityDataAnak.timestamp < CACHE_TEGAL_CITY_TTL_MS &&
+    cachedTegalCityDataAnak.data.length > 0 &&
+    (!cachedTegalCityDataAnak.countOnly || countOnly)
+  ) {
+    return cachedTegalCityDataAnak.data;
+  }
+
+  const [sekolahRows, balitaNonSekolahRows] = await Promise.all([
+    fetchPaginatedDataAnakSlice(supabase, selectFields, "sekolah"),
+    fetchPaginatedDataAnakSlice(supabase, selectFields, "non_sekolah_kk"),
+  ]);
+
+  const mergedMap = new Map<string, any>();
+  for (const row of sekolahRows) {
+    mergedMap.set(row.id, row);
+  }
+  for (const row of balitaNonSekolahRows) {
+    if (!mergedMap.has(row.id)) {
+      mergedMap.set(row.id, row);
+    }
+  }
+  const merged = Array.from(mergedMap.values());
+
+  if (merged.length > 0) {
+    cachedTegalCityDataAnak = {
+      timestamp: Date.now(),
+      countOnly,
+      data: merged,
+    };
+  }
+
+  return merged;
+}
 
 export async function invalidateTegalCityDataAnakCache() {
   cachedTegalCityDataAnak = null;
@@ -589,7 +680,7 @@ export async function getDataAnakByKomunitas(
     if (!targetKomunitas) {
       const { data: dbKom } = await supabase
         .from("komunitas")
-        .select("*")
+        .select("id, nama, nama_komunitas, jenis, jenis_komunitas, jenis_institusi, kecamatan, kelurahan, rw, rt, deskripsi, created_by")
         .eq("id", toValidKomunitasUUID(komunitasId))
         .maybeSingle();
 
@@ -834,41 +925,8 @@ export async function getDataAnakByKomunitas(
     let childError: any = null;
 
     const selectFields = options?.countOnly
-      ? `
-        id,
-        nama_lengkap,
-        nama_sekolah,
-        is_sekolah,
-        alasan_sekolah,
-        komunitas_id,
-        status_approval,
-        is_updated_by_paud,
-        terakhir_diperbarui_at,
-        diperbarui_oleh,
-        created_at
-      `
-      : `
-        id,
-        nama_lengkap,
-        tanggal_lahir,
-        jenis_kelamin,
-        nama_orangtua,
-        nomor_hp,
-        tinggal_bersama,
-        jarak_rumah_km,
-        is_sekolah,
-        nama_sekolah,
-        alasan_sekolah,
-        komunitas_id,
-        status_approval,
-        validated_by,
-        validated_at,
-        is_updated_by_paud,
-        terakhir_diperbarui_at,
-        diperbarui_oleh,
-        created_by,
-        created_at
-      `;
+      ? DATA_ANAK_COUNT_COLUMNS
+      : DATA_ANAK_FULL_COLUMNS;
 
     const cleanKomNama = (targetKomunitas?.nama || "").toLowerCase();
     const isPkbmOrSkbTarget =
@@ -928,9 +986,10 @@ export async function getDataAnakByKomunitas(
 
       // Variasi tanpa nama kelurahan jika tertera di nama komunitas (misal: "TK Nurul Huda Muarareja" -> "TK Nurul Huda")
       // CATATAN PENTING: Hanya kelurahan (BUKAN kecamatan, karena kecamatan sering menjadi nama resmi sekolah misal "KB Aisyiyah Tegal Barat")
-      const kel = targetKomunitas?.kelurahan;
-      if (kel && kel !== "semua" && kel !== "Semua Kelurahan" && kel !== "Kota Tegal") {
-        const kelRegex = new RegExp(`\\b${kel}\\b`, "gi");
+      const kel = normalizeWilayah(targetMeta?.rawKel || targetKomunitas?.kelurahan);
+      if (kel && kel !== "semua" && kel !== "semua kelurahan" && kel !== "kota tegal") {
+        const escapedKel = kel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const kelRegex = new RegExp(`\\b${escapedKel}\\b`, "gi");
         const rawNoLoc = rawPaudName.replace(kelRegex, "").replace(/\s+/g, " ").trim();
         const cleanNoLoc = cleanPrefix.replace(kelRegex, "").replace(/\s+/g, " ").trim();
 
@@ -1017,6 +1076,13 @@ export async function getDataAnakByKomunitas(
       const orConditions: string[] = [
         `komunitas_id.eq.${validKomId}`,
       ];
+      if (
+        targetKomunitas?.id &&
+        targetKomunitas.id !== validKomId &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetKomunitas.id)
+      ) {
+        orConditions.push(`komunitas_id.eq.${targetKomunitas.id}`);
+      }
 
       if (numToken) {
         // Jika PAUD memiliki nomor cabang (contoh: "I", "II", "1", "2"):
@@ -1093,90 +1159,36 @@ export async function getDataAnakByKomunitas(
         childError = null;
       }
     } else {
-      // Komunitas Posyandu, Warga Kita, SPM: filter targeted per komunitas_id, kelurahan, atau kecamatan
-      const isPosBerjenjangTarget =
-        targetJenis === "posyandu" &&
-        (isKomunitasBerjenjangPosyandu(targetKomunitas) || isKomunitasBerjenjangPosyandu(komunitasId));
+      // Komunitas Posyandu, Warga Kita (RT/RW/Kelurahan/Kecamatan/Kota):
+      // Gunakan cache terpaginasi seluruh data non-ATS agar tidak terpotong limit atau gagal karena perbedaan ejaan/cross-komunitas PAUD->Posyandu/RT
+      try {
+        const [cachedAll, directOwnRes] = await Promise.all([
+          fetchAllNonAtsChildrenCached(
+            supabase,
+            selectFields,
+            Boolean(options?.countOnly)
+          ),
+          supabase
+            .from("data_anak")
+            .select(selectFields)
+            .eq("komunitas_id", validKomId)
+            .neq("status_approval", "deleted")
+            .order("created_at", { ascending: false })
+            .limit(1000),
+        ]);
 
-      const targetKel = targetKomunitas?.kelurahan && targetKomunitas.kelurahan !== "semua" && targetKomunitas.kelurahan !== "Semua Kelurahan"
-        ? targetKomunitas.kelurahan
-        : null;
-      const targetKec = targetKomunitas?.kecamatan && targetKomunitas.kecamatan !== "semua" && targetKomunitas.kecamatan !== "Kota Tegal"
-        ? targetKomunitas.kecamatan
-        : null;
-
-      if (isPosBerjenjangTarget && !targetKel && !targetKec) {
-        // Cek in-memory cache untuk Posyandu Berjenjang Tingkat Kota Tegal
-        if (
-          cachedTegalCityDataAnak &&
-          Date.now() - cachedTegalCityDataAnak.timestamp < CACHE_TEGAL_CITY_TTL_MS &&
-          cachedTegalCityDataAnak.data.length > 0
-        ) {
-          dbChildren = cachedTegalCityDataAnak.data;
-        } else {
-          // Posyandu Berjenjang Tingkat Kota Tegal: Ambil seluruh data anak usia dini se-Kota Tegal secara paralel chunk
-          const CHUNK_SIZE = 1000;
-          const numChunks = 11;
-          const chunkPromises = [];
-          for (let i = 0; i < numChunks; i++) {
-            chunkPromises.push(
-              supabase
-                .from("data_anak")
-                .select(selectFields)
-                .order("created_at", { ascending: false })
-                .range(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE - 1)
-            );
-          }
-          const chunkRes = await Promise.all(chunkPromises);
-          const allFetched = chunkRes.flatMap((r) => r.data || []);
-          if (allFetched.length > 0) {
-            dbChildren = allFetched;
-            cachedTegalCityDataAnak = {
-              timestamp: Date.now(),
-              data: allFetched,
-            };
+        const combinedMap = new Map<string, any>();
+        for (const row of cachedAll) {
+          combinedMap.set(row.id, row);
+        }
+        for (const row of (directOwnRes.data || []) as any[]) {
+          if (!combinedMap.has(row.id)) {
+            combinedMap.set(row.id, row);
           }
         }
-      } else if (isPosBerjenjangTarget && targetKec && !targetKel) {
-        // Posyandu Berjenjang Tingkat Kecamatan: Ambil data anak di kecamatan secara paralel chunk
-        const CHUNK_SIZE = 1000;
-        const numChunks = 4;
-        const chunkPromises = [];
-        for (let i = 0; i < numChunks; i++) {
-          chunkPromises.push(
-            supabase
-              .from("data_anak")
-              .select(selectFields)
-              .or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKec}%`)
-              .order("created_at", { ascending: false })
-              .range(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE - 1)
-          );
-        }
-        const chunkRes = await Promise.all(chunkPromises);
-        const allFetched = chunkRes.flatMap((r) => r.data || []);
-        if (allFetched.length > 0) {
-          dbChildren = allFetched;
-        }
-      } else {
-        let directQuery = supabase
-          .from("data_anak")
-          .select(selectFields)
-          .order("created_at", { ascending: false });
-
-        if (targetKel) {
-          directQuery = directQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKel}%`).limit(1500);
-        } else if (targetKec) {
-          directQuery = directQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKec}%`).limit(3000);
-        } else {
-          directQuery = directQuery.limit(5000);
-        }
-
-        const { data: directData, error: directErr } = await directQuery;
-        if (directErr) {
-          childError = directErr;
-        } else if (directData && directData.length > 0) {
-          dbChildren = directData;
-        }
+        dbChildren = Array.from(combinedMap.values());
+      } catch (fetchErr: any) {
+        childError = fetchErr;
       }
     }
 
@@ -1807,7 +1819,7 @@ export async function updateDataAnak(
       .from("data_anak")
       .update(updatePayload)
       .eq("id", dataAnakId)
-      .select("*")
+      .select(DATA_ANAK_FULL_COLUMNS)
       .single();
 
     if (updateError || !updatedChild) {

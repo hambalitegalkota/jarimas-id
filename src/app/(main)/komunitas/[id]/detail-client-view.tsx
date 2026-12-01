@@ -57,6 +57,7 @@ import {
   isKomunitasLayananPaud,
   formatJenisInstitusiBadgeLabel,
   resolveJenisInstitusi,
+  isWilayahMatch,
 } from "@/lib/data-anak-helpers";
 import { JoinKomunitasModal } from "@/components/komunitas/join-komunitas-modal";
 import { WargaOnboardingModal } from "@/components/komunitas/warga-onboarding-modal";
@@ -370,8 +371,11 @@ export function KomunitasDetailClientView({
     if (dataAnakList.length > 0 || dataAnakState.length > 0) {
       return dataAnakState.filter((c) => c.status_approval !== "deleted").length;
     }
+    if (scopedRekapResult?.scopeRekapItem?.totalAnak) {
+      return scopedRekapResult.scopeRekapItem.totalAnak;
+    }
     return dataAnakStats?.total ?? 0;
-  }, [dataAnakState, dataAnakList.length, dataAnakStats?.total]);
+  }, [dataAnakState, dataAnakList.length, dataAnakStats?.total, scopedRekapResult]);
 
   const totalBersekolahCount = bersekolahChildren.length;
   const totalBelumBersekolahCount = belumBersekolahChildren.length;
@@ -620,8 +624,39 @@ export function KomunitasDetailClientView({
 
   // isWargaKita, isPaud, & isPosyandu sudah dideklarasikan di bagian atas komponen
   const meta = useMemo(() => extractKomunitasMetadata(komunitasData), [komunitasData]);
-  const isRt = isWargaKita && Boolean(komunitasData.rt && komunitasData.rt.trim() !== "" && komunitasData.rt !== "semua" && komunitasData.rt !== "00");
+  const isRt =
+    isWargaKita &&
+    (meta.hasRt ||
+      Boolean(
+        komunitasData.rt &&
+          komunitasData.rt.trim() !== "" &&
+          komunitasData.rt !== "semua" &&
+          komunitasData.rt !== "00"
+      ));
   const isRekapOnlyTier = isWargaKita && !isRt;
+
+  const totalAtsCount = useMemo(() => {
+    const activeAtsCount = dataAtsState.filter((c) => c.status_approval !== "deleted").length;
+    if (!isRekapOnlyTier) {
+      return activeAtsCount;
+    }
+    if (rekapDataAts) {
+      if (meta.hasKel && meta.rawKel) {
+        const matchedKel = rekapDataAts.kelurahanList.find((k) =>
+          isWilayahMatch(k.nama, meta.rawKel)
+        );
+        if (matchedKel) return matchedKel.totalAts;
+      }
+      if (meta.rawKec && meta.rawKec !== "Kota Tegal" && meta.rawKec !== "semua") {
+        const matchedKec = rekapDataAts.kecamatanList.find((k) =>
+          isWilayahMatch(k.nama, meta.rawKec)
+        );
+        if (matchedKec) return matchedKec.totalAts;
+      }
+      return rekapDataAts.kota?.totalAts ?? activeAtsCount;
+    }
+    return activeAtsCount;
+  }, [dataAtsState, isRekapOnlyTier, rekapDataAts, meta]);
   const tierLevelLabel = isRt
     ? `RT ${meta.rt || ""}`
     : meta.hasRw
@@ -1138,10 +1173,10 @@ export function KomunitasDetailClientView({
               ? "Pendataan Anak Tidak Sekolah, pemantauan alasan, dan verifikasi data RT"
               : `Pantau hasil pendataan kasus anak tidak sekolah ${tierLevelLabel}`,
             badgeText: isRekapOnlyTier
-              ? "Data Rekapitulasi"
+              ? `${totalAtsCount.toLocaleString("id-ID")} Kasus ATS (Rekap)`
               : isPkbmOrSkb || isBerjenjangPos
-              ? `${dataAtsState.length.toLocaleString("id-ID")} Kasus ATS (Se-Kota Tegal)`
-              : `${dataAtsState.length.toLocaleString("id-ID")} Kasus ATS`,
+              ? `${totalAtsCount.toLocaleString("id-ID")} Kasus ATS (Se-Kota Tegal)`
+              : `${totalAtsCount.toLocaleString("id-ID")} Kasus ATS`,
             icon: GraduationCap,
             hoverBorder: "hover:border-secondary/40",
             hoverBg: "hover:bg-secondary/10",
@@ -1812,7 +1847,7 @@ export function KomunitasDetailClientView({
                           : "bg-muted text-muted-foreground"
                       )}
                     >
-                      {dataAtsState.length.toLocaleString("id-ID")}
+                      {totalAtsCount.toLocaleString("id-ID")}
                     </span>
                   </button>
 
@@ -2245,7 +2280,7 @@ export function KomunitasDetailClientView({
                         : "bg-muted text-muted-foreground"
                     )}
                   >
-                    {dataAtsState.length.toLocaleString("id-ID")}
+                    {totalAtsCount.toLocaleString("id-ID")}
                   </span>
                 </button>
 
@@ -2430,7 +2465,7 @@ export function KomunitasDetailClientView({
                         : "bg-muted text-muted-foreground"
                     )}
                   >
-                    {dataAtsState.length.toLocaleString("id-ID")}
+                    {totalAtsCount.toLocaleString("id-ID")}
                   </span>
                 </button>
 
@@ -2584,7 +2619,7 @@ export function KomunitasDetailClientView({
                         : "bg-muted text-muted-foreground"
                     )}
                   >
-                    {dataAtsState.length.toLocaleString("id-ID")}
+                    {totalAtsCount.toLocaleString("id-ID")}
                   </span>
                 </button>
               )}

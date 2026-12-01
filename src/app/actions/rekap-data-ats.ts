@@ -15,21 +15,11 @@ import {
   isDataAtsRecord,
   isDummyDataAnak,
   normalizeWilayah,
+  compactWilayahKey,
+  isWilayahMatch,
+  isAddressValidInTegal,
   parseAtsDetails,
   normalizeKeinginanSekolah,
-  isValidMangkukusumanRtRw,
-  isValidKejambonRtRw,
-  isValidBandungRtRw,
-  isValidKalinyamatWetanRtRw,
-  isValidKeturenRtRw,
-  isValidDebongKulonRtRw,
-  isValidDebongLorRtRw,
-  isValidTunonRtRw,
-  isValidPekaumanRtRw,
-  isValidPanggungRtRw,
-  isValidTegalsariRtRw,
-  isValidMuararejaRtRw,
-  isValidKrandonRtRw,
 } from "@/lib/data-anak-helpers";
 import { DAFTAR_15_KELAS_ATS, classifyKelasAts } from "@/lib/ats-helpers";
 import { checkUserRekapAdminAccess } from "@/app/actions/rekap-data-anak";
@@ -463,23 +453,7 @@ async function fetchAndComputeRekapDataAts(): Promise<RekapDataAtsResult> {
     const validLiveAtsRecords = allDbChildren.filter((c) => {
       if (!isDataAtsRecord(c) || isDummyDataAnak(c)) return false;
       const parsed = parseAtsDetails(c.alasan_sekolah);
-      const kel = parsed.kelurahan;
-      const rw = parsed.rw;
-      const rt = parsed.rt;
-      if (!isValidMangkukusumanRtRw(kel, rw, rt)) return false;
-      if (!isValidKejambonRtRw(kel, rw, rt)) return false;
-      if (!isValidBandungRtRw(kel, rw, rt)) return false;
-      if (!isValidKalinyamatWetanRtRw(kel, rw, rt)) return false;
-      if (!isValidKeturenRtRw(kel, rw, rt)) return false;
-      if (!isValidDebongKulonRtRw(kel, rw, rt)) return false;
-      if (!isValidDebongLorRtRw(kel, rw, rt)) return false;
-      if (!isValidTunonRtRw(kel, rw, rt)) return false;
-      if (!isValidPekaumanRtRw(kel, rw, rt)) return false;
-      if (!isValidPanggungRtRw(kel, rw, rt)) return false;
-      if (!isValidTegalsariRtRw(kel, rw, rt)) return false;
-      if (!isValidMuararejaRtRw(kel, rw, rt)) return false;
-      if (!isValidKrandonRtRw(kel, rw, rt)) return false;
-      return true;
+      return isAddressValidInTegal(parsed.kelurahan, parsed.rw, parsed.rt);
     });
     const totalLiveRecords = validLiveAtsRecords.length;
 
@@ -503,11 +477,12 @@ async function fetchAndComputeRekapDataAts(): Promise<RekapDataAtsResult> {
       for (const child of validLiveAtsRecords) {
         const parsed = parseAtsDetails(child.alasan_sekolah);
         const kelTarget = normalizeWilayah(parsed.kelurahan || "");
+        const kelCompact = compactWilayahKey(parsed.kelurahan || "");
 
         let targetKelItem = kelurahanMap.get(kelTarget);
         if (!targetKelItem) {
           for (const [kKey, kVal] of kelurahanMap.entries()) {
-            if (kKey.includes(kelTarget) || kelTarget.includes(kKey)) {
+            if (isWilayahMatch(kKey, kelTarget) || (kelCompact && compactWilayahKey(kKey) === kelCompact)) {
               targetKelItem = kVal;
               break;
             }
@@ -953,23 +928,15 @@ export async function getDaftarNamaAtsRekapAction(params: {
       const itemKel = normalizeWilayah(parsed.kelurahan || kom?.kelurahan || "");
 
       // Filter Tingkat Wilayah
-      if (!isValidMangkukusumanRtRw(itemKel, parsed.rw, parsed.rt)) {
-        continue;
-      }
-      if (!isValidMuararejaRtRw(itemKel, parsed.rw, parsed.rt)) {
-        continue;
-      }
-      if (!isValidKrandonRtRw(itemKel, parsed.rw, parsed.rt)) {
+      if (!isAddressValidInTegal(itemKel, parsed.rw, parsed.rt)) {
         continue;
       }
       if (params.tingkat === "kecamatan" && params.kecamatan) {
-        const targetKec = normalizeWilayah(params.kecamatan);
-        if (!itemKec.includes(targetKec) && !targetKec.includes(itemKec)) {
+        if (!isWilayahMatch(itemKec, params.kecamatan)) {
           continue;
         }
       } else if (params.tingkat === "kelurahan" && params.kelurahan) {
-        const targetKel = normalizeWilayah(params.kelurahan);
-        if (!itemKel.includes(targetKel) && !targetKel.includes(itemKel)) {
+        if (!isWilayahMatch(itemKel, params.kelurahan)) {
           continue;
         }
       }

@@ -13,22 +13,9 @@ import {
   getNumericAgeAts,
   getPosyanduCakupanRw,
   getPosyanduCakupanWilayah,
-  isValidBandungRtRw,
-  isValidMangkukusumanRtRw,
-  isValidKejambonRtRw,
-  isValidKalinyamatWetanRtRw,
-  isValidKalinyamatKulonRtRw,
-  isValidKaligangsaRtRw,
-  isValidKeturenRtRw,
-  isValidDebongKulonRtRw,
-  isValidDebongLorRtRw,
-  isValidTunonRtRw,
-  isValidPekaumanRtRw,
-  isValidPanggungRtRw,
-  isValidTegalsariRtRw,
-  isValidMuararejaRtRw,
-  isValidKrandonRtRw,
-  isValidSlerokRtRw,
+  normalizeWilayah,
+  isWilayahMatch,
+  isAddressValidInTegal,
 } from "@/lib/data-anak-helpers";
 import { extractKomunitasMetadata } from "@/lib/admin-helpers";
 import { findOrGenerateKomunitasSeed, isKomunitasBerjenjangPosyandu, RAW_PKBM_SKB_TEGAL } from "@/lib/constants/tegal-data";
@@ -42,11 +29,81 @@ import { checkIsPkbmOrSkb } from "@/lib/ats-helpers";
 import { invalidateRekapDataAtsCache } from "@/app/actions/rekap-data-ats";
 import { invalidateRekapDataAnakCache } from "@/app/actions/rekap-data-anak";
 
+const DATA_ATS_ROW_COLUMNS = `
+  id,
+  nama_lengkap,
+  tanggal_lahir,
+  jenis_kelamin,
+  nama_orangtua,
+  nomor_hp,
+  tinggal_bersama,
+  jarak_rumah_km,
+  is_sekolah,
+  nama_sekolah,
+  alasan_sekolah,
+  komunitas_id,
+  status_approval,
+  validated_by,
+  validated_at,
+  created_by,
+  created_at,
+  updated_at
+`;
+
 let cachedTegalCityDataAts: {
   timestamp: number;
   data: any[];
 } | null = null;
 const CACHE_TEGAL_CITY_ATS_TTL_MS = 60 * 1000; // 60 detik
+
+async function fetchAllAtsRecordsCached(
+  supabase: Awaited<ReturnType<typeof createClient>>
+): Promise<any[]> {
+  if (
+    cachedTegalCityDataAts &&
+    Date.now() - cachedTegalCityDataAts.timestamp < CACHE_TEGAL_CITY_ATS_TTL_MS &&
+    cachedTegalCityDataAts.data.length > 0
+  ) {
+    return cachedTegalCityDataAts.data;
+  }
+
+  const batchSize = 1000;
+  const maxPages = 15;
+  const allFetchedRows: any[] = [];
+
+  for (let page = 0; page < maxPages; page++) {
+    const fromIdx = page * batchSize;
+    const toIdx = fromIdx + batchSize - 1;
+    const { data: pageData, error: pageErr } = await supabase
+      .from("data_anak")
+      .select(DATA_ATS_ROW_COLUMNS)
+      .or("is_sekolah.eq.false,is_sekolah.is.null,nama_sekolah.ilike.%ATS%,alasan_sekolah.ilike.%KEINGINAN%")
+      .neq("komunitas_id", "79c0e0c1-d8a9-41b8-8e0a-f9a5e581e703")
+      .order("created_at", { ascending: false })
+      .range(fromIdx, toIdx);
+
+    if (pageErr) {
+      console.warn("Query data_ats batch error:", pageErr.message);
+      break;
+    }
+    if (!pageData || pageData.length === 0) {
+      break;
+    }
+    allFetchedRows.push(...pageData);
+    if (pageData.length < batchSize) {
+      break;
+    }
+  }
+
+  if (allFetchedRows.length > 0) {
+    cachedTegalCityDataAts = {
+      timestamp: Date.now(),
+      data: allFetchedRows,
+    };
+  }
+
+  return allFetchedRows;
+}
 
 export async function invalidateTegalCityDataAtsCache() {
   cachedTegalCityDataAts = null;
@@ -488,14 +545,6 @@ export async function validateDataAts(dataAtsId: string): Promise<{
   }
 }
 
-function normalizeWilayah(val?: any): string {
-  return String(val ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^(kelurahan|kecamatan|kel\.|kec\.)\s+/i, "")
-    .replace(/\s+/g, " ");
-}
-
 function normalizeRtRwNum(val?: any): string {
   const digits = String(val ?? "").replace(/\D/g, "");
   if (!digits) return "";
@@ -768,7 +817,7 @@ export async function updateDataAts(
       .from("data_anak")
       .update(updatePayload)
       .eq("id", dataAtsId)
-      .select("*")
+      .select(DATA_ATS_ROW_COLUMNS)
       .single();
 
     if (updateError || !updatedData) {
@@ -1464,7 +1513,7 @@ export async function getDataAtsByKomunitas(
     if (!targetKomunitas) {
       const { data } = await supabase
         .from("komunitas")
-        .select("*")
+        .select("id, nama, nama_komunitas, jenis, jenis_komunitas, jenis_institusi, kecamatan, kelurahan, rw, rt, deskripsi")
         .eq("id", toValidKomunitasUUID(komunitasId))
         .maybeSingle();
       dbKom = data;
@@ -1570,155 +1619,13 @@ export async function getDataAtsByKomunitas(
       canAccessDaftarNama = false;
     }
 
-    // 3. Query data ATS dari data_anak dengan filter wilayah target
+    // 3. Ambil seluruh kandidat data ATS dari cache terpaginasi agar tidak terpotong limit atau gagal karena variasi penulisan kelurahan
     const validKomId = toValidKomunitasUUID(komunitasId);
-    const targetKel =
-      meta.rawKel &&
-        meta.rawKel !== "semua" &&
-        meta.rawKel !== "Semua Kelurahan" &&
-        normalizeWilayah(meta.rawKel) !== "semua kelurahan"
-        ? meta.rawKel
-        : null;
-    const targetKec =
-      meta.rawKec &&
-        meta.rawKec !== "semua" &&
-        meta.rawKec !== "Kota Tegal" &&
-        normalizeWilayah(meta.rawKec) !== "kota tegal"
-        ? meta.rawKec
-        : null;
-
-    const isCityWide = isPkbmOrSkb || ((isPosyanduCommunity || isPosBerjenjang) && !targetKel && !targetKec);
-    const maxFetch = isCityWide ? 5000 : isPosBerjenjang ? 2000 : 250;
-    let dbChildren: any[] | null = null;
+    let dbChildren: any[] = [];
     try {
-      if (
-        isCityWide &&
-        cachedTegalCityDataAts &&
-        Date.now() - cachedTegalCityDataAts.timestamp < CACHE_TEGAL_CITY_ATS_TTL_MS &&
-        cachedTegalCityDataAts.data.length > 0
-      ) {
-        dbChildren = cachedTegalCityDataAts.data;
-      } else {
-        let atsQuery = supabase
-          .from("data_anak")
-          .select(`
-            id,
-            nama_lengkap,
-            tanggal_lahir,
-            jenis_kelamin,
-            nama_orangtua,
-            nomor_hp,
-            tinggal_bersama,
-            jarak_rumah_km,
-            is_sekolah,
-            nama_sekolah,
-            alasan_sekolah,
-            komunitas_id,
-            status_approval,
-            validated_by,
-            validated_at,
-            created_by,
-            created_at
-          `)
-          .or("is_sekolah.eq.false,is_sekolah.is.null,nama_sekolah.ilike.%ATS%,alasan_sekolah.ilike.%KEINGINAN%")
-          .order("created_at", { ascending: false });
-
-        if (isCityWide) {
-          // Untuk PKBM, SKB dan Posyandu Berjenjang Tingkat Kota: Ambil seluruh Data ATS se-Kota Tegal
-        } else if (targetKel) {
-          atsQuery = atsQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKel}%`);
-        } else if (targetKec) {
-          atsQuery = atsQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKec}%`);
-        } else if (isPosyanduCommunity) {
-          // Untuk Posyandu yang belum diset kelurahan atau tingkat kota: Jangan potong datanya
-        } else {
-          atsQuery = atsQuery.eq("komunitas_id", validKomId);
-        }
-
-        const batchSize = 1000;
-        let allFetchedRows: any[] = [];
-        let fromIdx = 0;
-
-        while (fromIdx < maxFetch) {
-          const toIdx = fromIdx + Math.min(batchSize, maxFetch - fromIdx) - 1;
-          const { data: pageData, error: pageErr } = await atsQuery.range(fromIdx, toIdx);
-          if (pageErr) {
-            console.warn("Query data_ats batch error:", pageErr.message);
-            break;
-          }
-          if (!pageData || pageData.length === 0) break;
-          allFetchedRows.push(...pageData);
-          if (pageData.length < batchSize) break;
-          fromIdx += batchSize;
-        }
-
-        dbChildren = allFetchedRows;
-        if (isCityWide) {
-          cachedTegalCityDataAts = {
-            timestamp: Date.now(),
-            data: allFetchedRows || [],
-          };
-        }
-      }
+      dbChildren = await fetchAllAtsRecordsCached(supabase);
     } catch (e) {
-      console.warn("Exception querying data_anak with relation:", e);
-    }
-
-    if (!dbChildren || dbChildren.length === 0) {
-      let fallbackQuery = supabase
-        .from("data_anak")
-        .select(`
-          id,
-          nama_lengkap,
-          tanggal_lahir,
-          jenis_kelamin,
-          nama_orangtua,
-          nomor_hp,
-          tinggal_bersama,
-          jarak_rumah_km,
-          is_sekolah,
-          nama_sekolah,
-          alasan_sekolah,
-          komunitas_id,
-          status_approval,
-          validated_by,
-          validated_at,
-          created_by,
-          created_at
-        `)
-        .or("is_sekolah.eq.false,is_sekolah.is.null,nama_sekolah.ilike.%ATS%,alasan_sekolah.ilike.%KEINGINAN%")
-        .order("created_at", { ascending: false });
-
-      if (isCityWide) {
-        // Untuk PKBM, SKB dan Posyandu Berjenjang Tingkat Kota: Ambil seluruh Data ATS se-Kota Tegal
-      } else if (targetKel) {
-        fallbackQuery = fallbackQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKel}%`);
-      } else if (targetKec) {
-        fallbackQuery = fallbackQuery.or(`komunitas_id.eq.${validKomId},alasan_sekolah.ilike.%${targetKec}%`);
-      } else if (isPosyanduCommunity) {
-        // Untuk Posyandu yang belum diset kelurahan atau tingkat kota: Jangan potong datanya
-      } else {
-        fallbackQuery = fallbackQuery.eq("komunitas_id", validKomId);
-      }
-
-      const batchSize = 1000;
-      let allFallbackRows: any[] = [];
-      let fromIdx = 0;
-
-      while (fromIdx < maxFetch) {
-        const toIdx = fromIdx + Math.min(batchSize, maxFetch - fromIdx) - 1;
-        const { data: pageData, error: pageErr } = await fallbackQuery.range(fromIdx, toIdx);
-        if (pageErr) {
-          console.warn("Fallback query data_ats batch error:", pageErr.message);
-          break;
-        }
-        if (!pageData || pageData.length === 0) break;
-        allFallbackRows.push(...pageData);
-        if (pageData.length < batchSize) break;
-        fromIdx += batchSize;
-      }
-
-      dbChildren = allFallbackRows;
+      console.warn("Exception querying data_ats:", e);
     }
 
     const rows = (dbChildren || []).filter(
@@ -1848,80 +1755,8 @@ export async function getDataAtsByKomunitas(
           rawItemRt === "0" ||
           rawItemRt === "00";
 
-        // Ketentuan Khusus Kelurahan Mangkukusuman:
-        if (!isValidMangkukusumanRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Kejambon:
-        if (!isValidKejambonRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Bandung:
-        if (!isValidBandungRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Kalinyamat Wetan:
-        if (!isValidKalinyamatWetanRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Kalinyamat Kulon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kalinyamat Kulon
-        if (!isValidKalinyamatKulonRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-        // Ketentuan Khusus Kelurahan Kaligangsa: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Kaligangsa
-        if (!isValidKaligangsaRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Keturen: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Keturen
-        if (!isValidKeturenRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Debong Kulon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Debong Kulon
-        if (!isValidDebongKulonRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-        if (!isValidDebongLorRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Tunon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Tunon
-        if (!isValidTunonRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Pekauman: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Pekauman
-        if (!isValidPekaumanRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Panggung: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Panggung
-        if (!isValidPanggungRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Tegalsari: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Tegalsari
-        if (!isValidTegalsariRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Muarareja: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Muarareja
-        if (!isValidMuararejaRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Krandon: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Krandon
-        if (!isValidKrandonRtRw(itemKel, itemRw, itemRt)) {
-          return false;
-        }
-
-        // Ketentuan Khusus Kelurahan Slerok: Hapus/abaikan data yang tidak sesuai ketentuan resmi RW & RT Slerok
-        if (!isValidSlerokRtRw(itemKel, itemRw, itemRt)) {
+        // Validasi ketentuan resmi RW & RT kelurahan Kota Tegal
+        if (!isAddressValidInTegal(itemKel, itemRw, itemRt)) {
           return false;
         }
 
@@ -1929,6 +1764,11 @@ export async function getDataAtsByKomunitas(
         if (isPkbmOrSkb) {
           return true;
         }
+
+        const isKelMatchWilayah =
+          !filterTargetKel || !itemKel || isWilayahMatch(itemKel, filterTargetKel);
+        const isKecMatchWilayah =
+          !filterTargetKec || !itemKec || isWilayahMatch(itemKec, filterTargetKec);
 
         // 0. Komunitas Posyandu: Tampilkan data Anak ATS yang sesuai cakupan wilayah Posyandu
         if (
@@ -1949,32 +1789,15 @@ export async function getDataAtsByKomunitas(
             (targetKomunitas?.nama_komunitas || "").toLowerCase().includes("komunitas posyandu");
 
           if (isPosBerjenjangItem) {
-            // Posyandu Berjenjang Tingkat Kota: loloskan semua ATS Kota Tegal
             if (!filterTargetKel && !filterTargetKec) return true;
-            // Posyandu Berjenjang Tingkat Kecamatan: cocokkan kecamatan
-            if (filterTargetKec && !filterTargetKel) {
-              return Boolean(!itemKec || itemKec === filterTargetKec || itemKec.includes(filterTargetKec) || filterTargetKec.includes(itemKec));
-            }
-            // Posyandu Berjenjang Tingkat Kelurahan: cocokkan kelurahan
-            if (filterTargetKel) {
-              return Boolean(!itemKel || itemKel === filterTargetKel || itemKel.includes(filterTargetKel) || filterTargetKel.includes(itemKel));
-            }
+            if (filterTargetKec && !filterTargetKel) return isKecMatchWilayah;
+            if (filterTargetKel) return isKelMatchWilayah;
             return true;
           }
 
-          const matchKel =
-            !filterTargetKel ||
-            itemKel === filterTargetKel ||
-            (Boolean(filterTargetKel) &&
-              (itemKel.includes(filterTargetKel!) || filterTargetKel!.includes(itemKel)));
-          const matchKec =
-            !filterTargetKec ||
-            !itemKec ||
-            itemKec === filterTargetKec ||
-            (Boolean(filterTargetKec) &&
-              (itemKec.includes(filterTargetKec!) || filterTargetKec!.includes(itemKec)));
-
-          if (!matchKel || !matchKec) return false;
+          const matchPosKel =
+            !filterTargetKel || (Boolean(itemKel) && isWilayahMatch(itemKel, filterTargetKel));
+          if (!matchPosKel || !isKecMatchWilayah) return false;
 
           // Data dengan isian RW “Belum Tahu” tetap dialirkan ke seluruh Posyandu di wilayah kelurahan
           if (isRwBelumTahu || !itemRw) {
@@ -1991,9 +1814,7 @@ export async function getDataAtsByKomunitas(
               itemRw && (cakupan.rwList.includes(itemRw) || normRwList.includes(itemRw))
             );
             if (!rwMatch) return false;
-            // Jika RT Belum Tahu, tetap lolos ke Posyandu yang sesuai RW tersebut
             if (isRtBelumTahu || !itemRt) return true;
-            // Jika RW 08 (Posyandu Berlian Krandon), loloskan semua RT
             if (itemRw === "08" || itemRw === "8" || normalizeRtRwNum(itemRw) === "08") return true;
             if (cakupan?.rtList && cakupan.rtList.length > 0) {
               const normRtList = cakupan.rtList.map((r) => normalizeRtRwNum(r));
@@ -2011,9 +1832,7 @@ export async function getDataAtsByKomunitas(
               rwMatch = Boolean(itemRw === posyanduRw || itemRw === normPosyanduRw);
             }
             if (!rwMatch) return false;
-            // Jika RT Belum Tahu, tetap lolos ke Posyandu yang sesuai RW tersebut
             if (isRtBelumTahu || !itemRt) return true;
-            // Jika RW 08 (Posyandu Berlian Krandon), loloskan semua RT
             if (itemRw === "08" || itemRw === "8" || normalizeRtRwNum(itemRw) === "08") return true;
             if (cakupan?.rtList && cakupan.rtList.length > 0) {
               const normRtList = cakupan.rtList.map((r) => normalizeRtRwNum(r));
@@ -2029,92 +1848,29 @@ export async function getDataAtsByKomunitas(
 
         // 1. Komunitas RT: Tampilkan data jika RT cocok, ATAU jika RW/RT Belum Tahu di Kelurahan yang sama
         if (meta.hasRt && meta.hasRw) {
-          const matchKel =
-            !filterTargetKel ||
-            !itemKel ||
-            itemKel === filterTargetKel ||
-            (Boolean(filterTargetKel) &&
-              (itemKel.includes(filterTargetKel!) || filterTargetKel!.includes(itemKel)));
-          const matchKec =
-            !filterTargetKec ||
-            !itemKec ||
-            itemKec === filterTargetKec ||
-            (Boolean(filterTargetKec) &&
-              (itemKec.includes(filterTargetKec!) || filterTargetKec!.includes(itemKec)));
-
-          if (!matchKel || !matchKec) return false;
-
-          // Jika RW Belum Tahu, otomatis terdistribusi ke semua RW & RT di Kelurahan ini
-          if (isRwBelumTahu) {
-            return true;
-          }
-
-          // Jika RW spesifik tetapi tidak sama dengan RW komunitas ini, jangan tampilkan
-          if (itemRw !== filterTargetRw) {
-            return false;
-          }
-
-          // Jika RW sama dan RT Belum Tahu, terdistribusi ke semua RT dalam RW ini
-          if (isRtBelumTahu) {
-            return true;
-          }
-
-          // Jika RW sama dan RT spesifik, hanya tampilkan jika RT sama persis
+          if (!isKelMatchWilayah || !isKecMatchWilayah) return false;
+          if (isRwBelumTahu) return true;
+          if (itemRw !== filterTargetRw) return false;
+          if (isRtBelumTahu) return true;
           return itemRt === filterTargetRt;
         }
 
         // 2. Komunitas RW: Tampilkan data jika RW cocok, ATAU jika RW Belum Tahu di Kelurahan yang sama
         if (meta.hasRw && !meta.hasRt) {
-          const matchKel =
-            !filterTargetKel ||
-            !itemKel ||
-            itemKel === filterTargetKel ||
-            (Boolean(filterTargetKel) &&
-              (itemKel.includes(filterTargetKel!) || filterTargetKel!.includes(itemKel)));
-          const matchKec =
-            !filterTargetKec ||
-            !itemKec ||
-            itemKec === filterTargetKec ||
-            (Boolean(filterTargetKec) &&
-              (itemKec.includes(filterTargetKec!) || filterTargetKec!.includes(itemKec)));
-
-          if (!matchKel || !matchKec) return false;
-
-          // Jika RW Belum Tahu, otomatis terdistribusi ke semua RW di Kelurahan ini
-          if (isRwBelumTahu) {
-            return true;
-          }
-
-          // Hanya tampilkan jika RW sama persis
+          if (!isKelMatchWilayah || !isKecMatchWilayah) return false;
+          if (isRwBelumTahu) return true;
           return itemRw === filterTargetRw;
         }
 
         // 3. Komunitas Kelurahan: Tampilkan seluruh data Anak ATS di Kelurahan tersebut
         if (meta.hasKel && !meta.hasRw && !meta.hasRt) {
-          const matchKel =
-            Boolean(
-              filterTargetKel &&
-              (itemKel === filterTargetKel ||
-                itemKel.includes(filterTargetKel) ||
-                filterTargetKel.includes(itemKel))
-            );
-          const matchKec =
-            !filterTargetKec ||
-            !itemKec ||
-            itemKec === filterTargetKec ||
-            (Boolean(filterTargetKec) &&
-              (itemKec.includes(filterTargetKec!) || filterTargetKec!.includes(itemKec)));
-
-          return Boolean(matchKel && matchKec);
+          const strictKelMatch = Boolean(filterTargetKel && itemKel && isWilayahMatch(itemKel, filterTargetKel));
+          return strictKelMatch && isKecMatchWilayah;
         }
 
         // 4. Komunitas Kecamatan: Tampilkan data Anak ATS di Kecamatan tersebut
         if (filterTargetKec && filterTargetKec !== "kota tegal" && filterTargetKec !== "semua") {
-          return (
-            itemKec === filterTargetKec ||
-            itemKec.includes(filterTargetKec) ||
-            filterTargetKec.includes(itemKec)
-          );
+          return Boolean(itemKec && isWilayahMatch(itemKec, filterTargetKec));
         }
 
         // Fallback untuk komunitas tingkat kota

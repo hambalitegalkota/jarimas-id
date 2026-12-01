@@ -100,7 +100,15 @@ export default async function KomunitasDetailPage({
 
   const meta = extractKomunitasMetadata(komunitas);
   const isWargaKita = komunitas.jenis === "warga_kita";
-  const isRt = isWargaKita && Boolean(komunitas.rt && komunitas.rt.trim() !== "" && komunitas.rt !== "semua" && komunitas.rt !== "00");
+  const isRt =
+    isWargaKita &&
+    (meta.hasRt ||
+      Boolean(
+        komunitas.rt &&
+          komunitas.rt.trim() !== "" &&
+          komunitas.rt !== "semua" &&
+          komunitas.rt !== "00"
+      ));
   const isRekapOnlyTier = isWargaKita && !isRt;
   const needsAtsRekap = canShowDataAts && isRekapOnlyTier;
 
@@ -110,6 +118,9 @@ export default async function KomunitasDetailPage({
   // sehingga tidak perlu mendownload seluruh puluhan ribu baris anak se-Kota Tegal.
   const isCityOrKecamatanWarga =
     komunitas.jenis === "warga_kita" &&
+    !meta.hasKel &&
+    !meta.hasRw &&
+    !meta.hasRt &&
     (!komunitas.rw || komunitas.rw === "") &&
     (!komunitas.rt || komunitas.rt === "");
   const needsCityRekap = canShowDataAnak && isCityOrKecamatanWarga;
