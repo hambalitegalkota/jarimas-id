@@ -25,6 +25,7 @@ import type { UserJoinedKomunitas } from "@/types/database";
 import { cn, isRoleAdmin, toValidUUID, formatPeranDisplay } from "@/lib/utils";
 import { UnifiedWargaCard, type WargaTierItem } from "@/components/komunitas/unified-warga-card";
 import { extractKomunitasMetadata } from "@/lib/admin-helpers";
+import { getKomunitasTierDisplay } from "@/lib/komunitas-labels";
 import { getPosyanduCoverageDisplay } from "@/lib/data-anak-helpers";
 import { getWargaHierarchyChain, findKecamatanByKelurahan, slugify } from "@/lib/constants/tegal-data";
 import { leaveKomunitas } from "@/app/actions/komunitas";
@@ -473,9 +474,26 @@ export function KomunitasSayaSection({
 
                 {/* Nama & Wilayah */}
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 line-clamp-1 leading-snug">
-                    {formattedTitle}
-                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-bold text-slate-900 line-clamp-1 leading-snug">
+                      {formattedTitle}
+                    </h3>
+                    {(() => {
+                      const td = getKomunitasTierDisplay(item);
+                      return (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold shrink-0",
+                            td.scopeBadgeClassName
+                          )}
+                        >
+                          <span>{td.scopeBadge}</span>
+                          <span className="opacity-50">•</span>
+                          <span>{td.tierKindLabel}</span>
+                        </span>
+                      );
+                    })()}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-600 mt-1">
                     <span className="flex items-center gap-1 shrink-0">
                       <MapPin className="h-3.5 w-3.5 text-slate-500" />
@@ -522,8 +540,8 @@ export function KomunitasSayaSection({
                         <Sparkles className="h-3.5 w-3.5 text-blue-700 shrink-0" />
                         Komunitas Berjenjang yang Diikuti (Forum Koordinasi Kader)
                       </span>
-                      <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                        Otomatis Terhubung
+                      <span className="text-[10px] font-semibold text-sky-800 bg-sky-100 px-2 py-0.5 rounded border border-sky-300">
+                        Rekap Wilayah • Otomatis Terhubung
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
@@ -536,7 +554,7 @@ export function KomunitasSayaSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-blue-200 hover:border-blue-400 hover:bg-blue-50 transition-all text-slate-800 group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kelurahan</span>
+                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kelurahan</span>
                             <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-blue-700">
                               Kel. {itemKelurahan}
                             </span>
@@ -550,7 +568,7 @@ export function KomunitasSayaSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-blue-200 hover:border-blue-400 hover:bg-blue-50 transition-all text-slate-800 group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kecamatan</span>
+                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kecamatan</span>
                             <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-blue-700">
                               Kec. {itemKecamatan}
                             </span>
@@ -563,7 +581,7 @@ export function KomunitasSayaSection({
                         className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-blue-200 hover:border-blue-400 hover:bg-blue-50 transition-all text-slate-800 group shadow-2xs"
                       >
                         <div className="min-w-0 pr-1">
-                          <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kota</span>
+                          <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kota</span>
                           <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-blue-700">
                             Kota Tegal
                           </span>
@@ -582,8 +600,8 @@ export function KomunitasSayaSection({
                         <Sparkles className="h-3.5 w-3.5 text-sky-700 shrink-0" />
                         Komunitas Berjenjang yang Diikuti (Forum Satuan PAUD)
                       </span>
-                      <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                        Otomatis Terhubung
+                      <span className="text-[10px] font-semibold text-sky-800 bg-sky-100 px-2 py-0.5 rounded border border-sky-300">
+                        Rekap Wilayah • Otomatis Terhubung
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
@@ -596,7 +614,7 @@ export function KomunitasSayaSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-sky-200 hover:border-sky-400 hover:bg-sky-50 transition-all text-slate-800 group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kelurahan</span>
+                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kelurahan</span>
                             <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-sky-700">
                               Kel. {itemKelurahan}
                             </span>
@@ -610,7 +628,7 @@ export function KomunitasSayaSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-sky-200 hover:border-sky-400 hover:bg-sky-50 transition-all text-slate-800 group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kecamatan</span>
+                            <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kecamatan</span>
                             <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-sky-700">
                               Kec. {itemKecamatan}
                             </span>
@@ -623,7 +641,7 @@ export function KomunitasSayaSection({
                         className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-sky-200 hover:border-sky-400 hover:bg-sky-50 transition-all text-slate-800 group shadow-2xs"
                       >
                         <div className="min-w-0 pr-1">
-                          <span className="block text-[10px] font-medium text-slate-500 uppercase">Tingkat Kota</span>
+                          <span className="block text-[10px] font-medium text-slate-500 uppercase">Rekap Kota</span>
                           <span className="block truncate text-xs font-bold text-slate-900 group-hover:text-sky-700">
                             Kota Tegal
                           </span>

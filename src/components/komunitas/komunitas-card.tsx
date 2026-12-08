@@ -21,6 +21,7 @@ import {
 import { JoinKomunitasModal } from "@/components/komunitas/join-komunitas-modal";
 import { WargaOnboardingModal } from "@/components/komunitas/warga-onboarding-modal";
 import { getPosyanduCoverageDisplay, resolveJenisInstitusi } from "@/lib/data-anak-helpers";
+import { getKomunitasTierDisplay } from "@/lib/komunitas-labels";
 import type { KomunitasWithMembership } from "@/types/database";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +48,7 @@ export function KomunitasCard({
       komunitas.id.startsWith("kom-paud-")
     ));
   const coverage = isPosyandu && !isBerjenjang ? getPosyanduCoverageDisplay(komunitas) : null;
+  const tierDisplay = getKomunitasTierDisplay(komunitas);
 
   // Hanya Komunitas RT, Posyandu, dan Satuan PAUD yang dapat digabung secara langsung.
   // Komunitas RW, Kelurahan, Kecamatan, dan Kota Tegal tidak memiliki tombol gabung langsung.
@@ -142,6 +144,17 @@ export function KomunitasCard({
               <h3 className="text-sm sm:text-base font-bold text-foreground leading-snug truncate">
                 {formattedTitle}
               </h3>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold shrink-0",
+                  tierDisplay.scopeBadgeClassName
+                )}
+                title={`${tierDisplay.scopeBadge} • ${tierDisplay.tierKindLabel}`}
+              >
+                <span>{tierDisplay.scopeBadge}</span>
+                <span className="opacity-50">•</span>
+                <span>{tierDisplay.tierKindLabel}</span>
+              </span>
               {komunitas.jenis === "satuan_paud" && (() => {
                 const jBadge = resolveJenisInstitusi(komunitas.nama, komunitas.jenis_institusi);
                 if (!jBadge) return null;
@@ -196,15 +209,9 @@ export function KomunitasCard({
               {isBerjenjang && (
                 <>
                   <span className="text-muted-foreground/40 hidden xs:inline">•</span>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-300 font-semibold px-2 py-0.5 text-[11px] border border-teal-200 dark:border-teal-800 shadow-2xs">
-                    <Sparkles className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
-                    <span>
-                      {komunitas.kelurahan && komunitas.kelurahan !== "Semua Kelurahan"
-                        ? "Tingkat Kelurahan"
-                        : komunitas.kecamatan && komunitas.kecamatan !== "Kota Tegal"
-                        ? "Tingkat Kecamatan"
-                        : "Tingkat Kota Tegal"}
-                    </span>
+                  <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300 font-semibold px-2 py-0.5 text-[11px] border border-sky-200 dark:border-sky-800 shadow-2xs">
+                    <Sparkles className="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <span>{tierDisplay.tierKindLabel}</span>
                   </span>
 
                   {isPosyandu && (

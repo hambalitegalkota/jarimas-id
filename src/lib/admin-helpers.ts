@@ -919,6 +919,8 @@ export interface UserAdminInfo {
   tierRank: number;
   panelTitle: string | null;
   tierBadgeLabel: string;
+  scopeCategory?: "ruang_kerja" | "rekap_wilayah" | null;
+  scopeBadgeLabel?: "Ruang Kerja" | "Rekap Wilayah" | null;
   wilayahLabel?: string;
   canAppointRole:
     | "admin_pusat"
@@ -1168,9 +1170,30 @@ export function getUserAdminInfo({
     };
   }
 
-  // Ambil jenjang tertinggi
+  // Ambil jenjang tertinggi dan sematkan pembeda Ruang Kerja vs Rekap Wilayah
   candidateTiers.sort((a, b) => a.tierRank - b.tierRank);
-  return candidateTiers[0];
+  const topTier = candidateTiers[0];
+  const isRekapAdminTier =
+    topTier.tierLevel === "admin_kota" ||
+    topTier.tierLevel === "admin_kecamatan" ||
+    topTier.tierLevel === "admin_kelurahan" ||
+    topTier.tierLevel === "admin_rw";
+  const isRuangKerjaAdminTier =
+    topTier.tierLevel === "admin_rt" || topTier.tierLevel === "admin_komunitas";
+
+  return {
+    ...topTier,
+    scopeCategory: isRekapAdminTier
+      ? "rekap_wilayah"
+      : isRuangKerjaAdminTier
+      ? "ruang_kerja"
+      : null,
+    scopeBadgeLabel: isRekapAdminTier
+      ? "Rekap Wilayah"
+      : isRuangKerjaAdminTier
+      ? "Ruang Kerja"
+      : null,
+  };
 }
 
 /**

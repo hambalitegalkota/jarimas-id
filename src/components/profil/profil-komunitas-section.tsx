@@ -26,6 +26,7 @@ import {
 import { UnifiedWargaCard, type WargaTierItem } from "@/components/komunitas/unified-warga-card";
 import { ManageGrupMembersModal } from "@/components/kabar/manage-grup-members-modal";
 import { getPosyanduCoverageDisplay, formatCommunityDisplayName } from "@/lib/data-anak-helpers";
+import { getKomunitasTierDisplay } from "@/lib/komunitas-labels";
 import { leaveKomunitas } from "@/app/actions/komunitas";
 import type { RegisteredUserItem } from "@/types/database";
 
@@ -201,6 +202,7 @@ export function ProfilKomunitasSection({
               ));
 
             let formattedKomNama = formatCommunityDisplayName(kom);
+            const komTierDisplay = getKomunitasTierDisplay(kom);
 
             return (
               <div
@@ -218,6 +220,13 @@ export function ProfilKomunitasSection({
                       <h4 className="font-bold text-base sm:text-lg text-foreground tracking-tight">
                         {formattedKomNama}
                       </h4>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${komTierDisplay.scopeBadgeClassName}`}
+                      >
+                        <span>{komTierDisplay.scopeBadge}</span>
+                        <span className="opacity-50">•</span>
+                        <span>{komTierDisplay.tierKindLabel}</span>
+                      </span>
                       {isOrbitSixty && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-secondary/15 text-amber-950 dark:text-amber-200 border border-secondary/30 px-2.5 py-0.5 text-[11px] font-bold">
                           <Sparkles className="h-3 w-3 text-secondary" />
@@ -327,12 +336,12 @@ export function ProfilKomunitasSection({
                         <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
                         Komunitas Berjenjang yang Diikuti (Forum Koordinasi Kader)
                       </span>
-                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300/50">
-                        Otomatis Terhubung
+                      <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-100/70 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-300/50">
+                        Rekap Wilayah • Otomatis Terhubung
                       </span>
                     </div>
                     <p className="text-2xs text-muted-foreground leading-relaxed">
-                      Sebagai kader/anggota posyandu ini, Anda terhubung dalam forum koordinasi kader berjenjang tingkat Kelurahan, Kecamatan, dan Kota Tegal:
+                      Sebagai kader/anggota posyandu ini, Anda terhubung dalam forum koordinasi kader berjenjang (Rekap Kelurahan, Rekap Kecamatan, dan Rekap Kota):
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5 text-xs font-bold">
                       {kom.kelurahan && (
@@ -341,7 +350,7 @@ export function ProfilKomunitasSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kelurahan</span>
+                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kelurahan</span>
                             <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                               Kel. {kom.kelurahan}
                             </span>
@@ -355,7 +364,7 @@ export function ProfilKomunitasSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kecamatan</span>
+                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kecamatan</span>
                             <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                               Kec. {kom.kecamatan}
                             </span>
@@ -368,7 +377,7 @@ export function ProfilKomunitasSection({
                         className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                       >
                         <div className="min-w-0 pr-1">
-                          <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kota</span>
+                          <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kota</span>
                           <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                             Kota Tegal
                           </span>
@@ -387,12 +396,12 @@ export function ProfilKomunitasSection({
                         <School className="h-3.5 w-3.5 text-primary shrink-0" />
                         Komunitas Berjenjang yang Diikuti (Forum Satuan PAUD)
                       </span>
-                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300/50">
-                        Otomatis Terhubung
+                      <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-100/70 dark:bg-sky-950/60 px-2 py-0.5 rounded border border-sky-300/50">
+                        Rekap Wilayah • Otomatis Terhubung
                       </span>
                     </div>
                     <p className="text-2xs text-muted-foreground leading-relaxed">
-                      Sebagai pendidik/anggota satuan PAUD ini, Anda terhubung dalam forum koordinasi berjenjang tingkat Kelurahan, Kecamatan, dan Kota Tegal:
+                      Sebagai pendidik/anggota satuan PAUD ini, Anda terhubung dalam forum koordinasi berjenjang (Rekap Kelurahan, Rekap Kecamatan, dan Rekap Kota):
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5 text-xs font-bold">
                       {kom.kelurahan && (
@@ -401,7 +410,7 @@ export function ProfilKomunitasSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kelurahan</span>
+                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kelurahan</span>
                             <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                               Kel. {kom.kelurahan}
                             </span>
@@ -415,7 +424,7 @@ export function ProfilKomunitasSection({
                           className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                         >
                           <div className="min-w-0 pr-1">
-                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kecamatan</span>
+                            <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kecamatan</span>
                             <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                               Kec. {kom.kecamatan}
                             </span>
@@ -428,7 +437,7 @@ export function ProfilKomunitasSection({
                         className="flex items-center justify-between p-2.5 rounded-lg bg-card border border-border hover:border-primary/50 hover:bg-accent transition-all text-foreground group shadow-2xs"
                       >
                         <div className="min-w-0 pr-1">
-                          <span className="block text-[10px] font-medium text-muted-foreground uppercase">Tingkat Kota</span>
+                          <span className="block text-[10px] font-medium text-muted-foreground uppercase">Rekap Kota</span>
                           <span className="block truncate text-xs font-bold text-foreground group-hover:text-primary">
                             Kota Tegal
                           </span>

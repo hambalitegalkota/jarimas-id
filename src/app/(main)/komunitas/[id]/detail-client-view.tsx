@@ -123,6 +123,7 @@ import {
   getDefaultAdminRole,
   isOfficialAdminKomunitas,
 } from "@/lib/admin-helpers";
+import { getKomunitasTierDisplay } from "@/lib/komunitas-labels";
 
 interface KomunitasDetailClientViewProps {
   komunitas: KomunitasWithMembership;
@@ -657,15 +658,11 @@ export function KomunitasDetailClientView({
     }
     return activeAtsCount;
   }, [dataAtsState, isRekapOnlyTier, rekapDataAts, meta]);
-  const tierLevelLabel = isRt
-    ? `RT ${meta.rt || ""}`
-    : meta.hasRw
-    ? `RW ${meta.rw || ""}`
-    : meta.hasKel
-    ? `Kelurahan ${meta.rawKel || ""}`
-    : (meta.rawKec && meta.rawKec !== "Kota Tegal")
-    ? `Kecamatan ${meta.rawKec || ""}`
-    : "Kota Tegal";
+  const tierDisplay = useMemo(
+    () => getKomunitasTierDisplay(komunitasData),
+    [komunitasData]
+  );
+  const tierLevelLabel = tierDisplay.tierLabelWithWilayah;
 
   // Hanya Komunitas RT, Posyandu, dan Satuan PAUD yang memiliki fungsi gabung langsung.
   // Komunitas RW, Kelurahan, Kecamatan, dan Kota Tegal tidak memiliki fungsi gabung langsung.
@@ -1137,14 +1134,16 @@ export function KomunitasDetailClientView({
             id: "data_anak" as const,
             href: `/komunitas/${komunitas.id}`,
             title: isRekapOnlyTier
-              ? "Rekapitulasi Data Anak Usia Dini (0–6 Tahun)"
+              ? tierDisplay.tierKindLabel === "Rekap Kota"
+                ? "Dasbor Rekap Kota • Data Anak (0–6 Tahun)"
+                : "Rekapitulasi Data Anak Usia Dini (0–6 Tahun)"
               : "Data Anak (0–6 Tahun) & DDTK",
             subtitle: isRekapOnlyTier
               ? `Pantau rekapitulasi data agregat balita, sebaran satuan PAUD, dan capaian ${tierLevelLabel}`
               : hasFullAccess
               ? "Kelola pendaftaran balita RT, riwayat DDTK tumbuh kembang, dan validasi data"
               : `Pantau data agregat balita dan catatan DDTK ${tierLevelLabel}`,
-            badgeText: isRekapOnlyTier ? "Data Rekapitulasi" : `${dataAnakState.length} Balita / Anak`,
+            badgeText: isRekapOnlyTier ? `${tierDisplay.scopeBadge} • ${tierDisplay.tierKindLabel}` : `${dataAnakState.length} Balita / Anak`,
             icon: Baby,
             hoverBorder: "hover:border-primary/40",
             hoverBg: "hover:bg-primary/5",
@@ -1163,7 +1162,9 @@ export function KomunitasDetailClientView({
             id: "data_ats" as const,
             href: `/komunitas/${komunitas.id}?subtab=ats`,
             title: isRekapOnlyTier
-              ? "Rekapitulasi Data ATS (Anak Tidak Sekolah)"
+              ? tierDisplay.tierKindLabel === "Rekap Kota"
+                ? "Dasbor Rekap Kota • Data ATS (Anak Tidak Sekolah)"
+                : "Rekapitulasi Data ATS (Anak Tidak Sekolah)"
               : "Data ATS (Anak Tidak Sekolah)",
             subtitle: isRekapOnlyTier
               ? `Pantau rekapitulasi penanganan ATS, kelompok umur, dan rekomendasi intervensi ${tierLevelLabel}`
@@ -1418,6 +1419,14 @@ export function KomunitasDetailClientView({
               <span
                 className={cn(
                   "rounded-md px-2.5 py-0.5 text-2xs font-extrabold border uppercase tracking-wide shrink-0",
+                  tierDisplay.scopeBadgeClassName
+                )}
+              >
+                {tierDisplay.scopeBadge} • {tierDisplay.tierKindLabel}
+              </span>
+              <span
+                className={cn(
+                  "rounded-md px-2.5 py-0.5 text-2xs font-extrabold border uppercase tracking-wide shrink-0",
                   isWargaKita && "bg-primary/10 text-primary border-primary/25",
                   isPosyandu && "bg-teal-500/10 text-teal-800 dark:text-teal-300 border-teal-500/30",
                   (isPkbmOrSkb || isSkb || isStarOfTomorrow) && "bg-secondary/15 text-amber-900 dark:text-amber-200 border-secondary/30",
@@ -1497,9 +1506,25 @@ export function KomunitasDetailClientView({
             </div>
 
             <div className="min-w-0 flex-1 space-y-1">
-              <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight leading-snug">
-                {formattedTitle}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight leading-snug">
+                  {formattedTitle}
+                </h1>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold border uppercase tracking-wide shrink-0",
+                    tierDisplay.scopeBadgeClassName
+                  )}
+                >
+                  <span>{tierDisplay.scopeBadge}</span>
+                  <span className="opacity-50">•</span>
+                  <span>
+                    {tierDisplay.tierKindLabel === "Rekap Kota"
+                      ? tierDisplay.cityDashboardTitle
+                      : tierDisplay.tierKindLabel}
+                  </span>
+                </span>
+              </div>
 
               {/* Subtitle di bawah nama: Posyandu menampilkan Cakupan Wilayah RW/RT; PAUD/SKB/PKBM bersih */}
               {isPosyandu ? (
@@ -1507,9 +1532,9 @@ export function KomunitasDetailClientView({
                   {(() => {
                     if (isBerjenjang) {
                       return (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold px-2 py-0.5 text-xs border border-teal-500/25">
-                          <Users className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                          <span>Forum Koordinasi Posyandu 6 SPM • {komunitas.kelurahan && komunitas.kelurahan !== "Semua Kelurahan" ? `Tingkat Kelurahan ${komunitas.kelurahan}` : komunitas.kecamatan && komunitas.kecamatan !== "Kota Tegal" ? `Tingkat Kecamatan ${komunitas.kecamatan}` : "Tingkat Kota Tegal"}</span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 text-xs border border-sky-500/25">
+                          <Users className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                          <span>Forum Koordinasi Posyandu 6 SPM • {tierDisplay.tierLabelWithWilayah}</span>
                         </span>
                       );
                     }

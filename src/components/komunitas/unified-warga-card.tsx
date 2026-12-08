@@ -10,6 +10,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getWargaTierDisplayMeta } from "@/lib/komunitas-labels";
 
 export interface WargaTierItem {
   label: "RT" | "RW" | "Kelurahan" | "Kecamatan";
@@ -52,6 +53,9 @@ export function UnifiedWargaCard({
 
   const selectedTier =
     tiers.find((t) => t.label === selectedLabel) || initialTier;
+  const selectedTierMeta = selectedTier
+    ? getWargaTierDisplayMeta(selectedTier.label)
+    : null;
   const targetKomunitasId = selectedTier?.komunitasId || primaryKomunitasId;
 
   return (
@@ -114,6 +118,7 @@ export function UnifiedWargaCard({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {tiers.map((tier) => {
+            const tierMeta = getWargaTierDisplayMeta(tier.label);
             const isSelected = tier.label === selectedLabel;
             const hasKomunitas = Boolean(tier.komunitasId) || (Boolean(tier.wilayah) && tier.wilayah !== "-");
             const isApproved = tier.status === "approved";
@@ -130,7 +135,7 @@ export function UnifiedWargaCard({
                 }}
                 disabled={!hasKomunitas}
                 className={cn(
-                  "relative flex flex-col justify-between rounded-lg border p-2.5 sm:p-3 text-left transition-all cursor-pointer select-none outline-none min-h-[68px]",
+                  "relative flex flex-col justify-between rounded-lg border p-2.5 sm:p-3 text-left transition-all cursor-pointer select-none outline-none min-h-[76px]",
                   isSelected
                     ? "border-primary bg-primary/5 ring-1 ring-primary/20 shadow-xs"
                     : "border-border bg-card hover:border-primary/30 hover:bg-muted/40",
@@ -141,17 +146,17 @@ export function UnifiedWargaCard({
                 <div className="flex items-center justify-between gap-1 w-full">
                   <span
                     className={cn(
-                      "text-xs font-bold uppercase tracking-wider",
+                      "text-[11px] font-bold tracking-tight truncate",
                       isSelected
                         ? "text-primary font-black"
                         : "text-muted-foreground"
                     )}
                   >
-                    {tier.label}
+                    {tierMeta.displayLabel}
                   </span>
 
                   {hasKomunitas ? (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       {isApproved && (
                         <span
                           className="h-2 w-2 rounded-full bg-primary"
@@ -169,8 +174,22 @@ export function UnifiedWargaCard({
                       )}
                     </div>
                   ) : (
-                    <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
+                    <span className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0" />
                   )}
+                </div>
+
+                {/* Lencana pembeda Ruang Kerja vs Rekap Wilayah */}
+                <div className="mt-1">
+                  <span
+                    className={cn(
+                      "inline-block rounded px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider border",
+                      tierMeta.isRuangKerja
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                        : "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+                    )}
+                  >
+                    {tierMeta.scopeBadge}
+                  </span>
                 </div>
 
                 {/* Nama Wilayah */}
@@ -203,11 +222,11 @@ export function UnifiedWargaCard({
           <Link
             href={`/komunitas/${targetKomunitasId}`}
             className="group flex min-h-[44px] h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover px-4 text-sm font-bold text-primary-foreground transition-all shadow-xs active:scale-98"
-            title={`Buka Komunitas ${selectedTier?.label} (${selectedTier?.wilayah})`}
+            title={`Buka ${selectedTierMeta?.displayLabel || selectedTier?.label} (${selectedTier?.wilayah})`}
           >
             <Users className="h-4.5 w-4.5" />
             <span>
-              Lihat Komunitas {selectedTier?.label} ({selectedTier?.wilayah})
+              Lihat {selectedTierMeta?.displayLabel || selectedTier?.label} ({selectedTier?.wilayah})
             </span>
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
           </Link>

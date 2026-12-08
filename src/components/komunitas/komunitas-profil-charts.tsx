@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import type { KomunitasWithMembership, DataAnakItem, DataAtsItem } from "@/types/database";
 import { normalizeKeinginanSekolah, classifyKelasAts, DAFTAR_15_KELAS_ATS } from "@/lib/ats-helpers";
+import { getKomunitasTierDisplay } from "@/lib/komunitas-labels";
 import { cn } from "@/lib/utils";
 
 interface KomunitasProfilChartsProps {
@@ -176,14 +177,27 @@ export function KomunitasProfilCharts({
     }
   }
 
+  const tierDisplay = getKomunitasTierDisplay(komunitas);
+
   return (
     <div className="space-y-5">
       {/* Header Visualisasi Grafik & Chart */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border-2 border-slate-200 shadow-xs">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={cn(
+                "rounded-md px-2.5 py-0.5 text-xs font-bold border uppercase",
+                tierDisplay.scopeBadgeClassName
+              )}
+            >
+              {tierDisplay.scopeBadge} •{" "}
+              {tierDisplay.tierKindLabel === "Rekap Kota"
+                ? tierDisplay.cityDashboardTitle
+                : tierDisplay.tierKindLabel}
+            </span>
             <span className="rounded-md bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-800 border border-blue-200 uppercase">
-              VISUALISASI DATA WILAYAH
+              VISUALISASI DATA
             </span>
             <span className="text-xs font-bold text-slate-500 uppercase">
               {displayKomNama}

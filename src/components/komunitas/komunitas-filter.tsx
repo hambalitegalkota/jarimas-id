@@ -292,13 +292,13 @@ export function KomunitasFilter({
       case "warga_kita":
         return {
           title: "Selamat Datang Di Komunitas Warga Kita",
-          tag: "STRUKTUR WILAYAH KOTA TEGAL",
+          tag: "RUANG KERJA SIMPUL RT & REKAP WILAYAH KOTA TEGAL",
           desc: (
             <>
-              Saat ini terdapat <strong className="text-foreground">1 Komunitas Kota Tegal</strong>, <strong className="text-foreground">4 Komunitas Kecamatan</strong>, <strong className="text-foreground">27 Komunitas Kelurahan</strong>, <strong className="text-foreground">167 Komunitas RW</strong> dan <strong className="text-foreground">1.712 Komunitas RT</strong>.
+              Terdiri atas <strong className="text-foreground">Rekap Wilayah</strong> (Dasbor Rekap Kota, 4 Rekap Kecamatan, 27 Rekap Kelurahan, 167 Rekap RW) serta <strong className="text-foreground">Ruang Kerja Simpul RT</strong> di Kota Tegal untuk pendataan aktif warga dan balita.
             </>
           ),
-          prompt: "Komunitas mana yang akan anda kunjungi, silakan cari di sini atau gunakan filter di bawah ini.",
+          prompt: "Ruang Kerja Simpul RT atau Rekap Wilayah mana yang akan Anda kunjungi? Silakan cari atau gunakan filter di bawah ini.",
           icon: Users,
           iconBg: "bg-sky-600 text-white",
           tagColor: "text-sky-600 dark:text-sky-400",
@@ -310,10 +310,10 @@ export function KomunitasFilter({
           tag: "ERA BARU POSYANDU 6 SPM • PERMENDAGRI NO. 13 TAHUN 2024",
           desc: (
             <>
-              Menghimpun kader posyandu secara berjenjang dari <strong className="text-foreground">Tingkat Kota Tegal</strong>, <strong className="text-foreground">4 Komunitas Kecamatan</strong>, <strong className="text-foreground">27 Komunitas Kelurahan</strong>, hingga <strong className="text-foreground">209 Posyandu</strong> se-Kota Tegal yang mengintegrasikan pemenuhan 6 Bidang Standar Pelayanan Minimal (Pendidikan, Kesehatan, Pekerjaan Umum, Perumahan Rakyat, Trantibum Linmas, dan Sosial).
+              Menghimpun kader posyandu secara berjenjang mulai dari <strong className="text-foreground">Rekap Wilayah</strong> (Rekap Kota, 4 Rekap Kecamatan, 27 Rekap Kelurahan) hingga <strong className="text-foreground">Ruang Kerja Satuan Layanan Posyandu</strong> se-Kota Tegal yang mengintegrasikan pemenuhan 6 Bidang SPM.
             </>
           ),
-          prompt: "Komunitas Posyandu 6 SPM berjenjang atau Posyandu mana yang akan Anda kunjungi, silakan cari di sini atau gunakan filter di bawah ini.",
+          prompt: "Ruang Kerja Satuan Layanan Posyandu atau Rekap Wilayah mana yang akan Anda kunjungi? Silakan cari atau gunakan filter di bawah ini.",
           icon: HeartPulse,
           iconBg: "bg-teal-700 text-white",
           tagColor: "text-teal-700 dark:text-teal-400",
@@ -520,7 +520,7 @@ export function KomunitasFilter({
               >
                 <option value="semua">Semua Kecamatan</option>
                 {(isWargaKita || activeTab === "posyandu" || isPaudTab) && (
-                  <option value="Kota Tegal">🏙️ Tingkat Kota Tegal (Seluruh Kota)</option>
+                  <option value="Kota Tegal">🏙️ Rekap Kota Tegal (Rekap Wilayah)</option>
                 )}
                 {DAFTAR_KECAMATAN_TEGAL.map((kec) => (
                   <option key={kec} value={kec}>

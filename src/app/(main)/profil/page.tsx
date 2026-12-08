@@ -594,14 +594,27 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
                 {/* Role Badge Berjenjang */}
                 {userAdminInfo.isAdmin ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-secondary/30 bg-secondary/15 px-2.5 py-1 text-xs font-bold text-amber-950 dark:text-amber-200 shadow-2xs">
-                    {userAdminInfo.tierLevel === "super_admin" ? (
-                      <Crown className="h-3.5 w-3.5 text-secondary" />
-                    ) : (
-                      <ShieldCheck className="h-3.5 w-3.5 text-secondary" />
+                  <div className="inline-flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-secondary/30 bg-secondary/15 px-2.5 py-1 text-xs font-bold text-amber-950 dark:text-amber-200 shadow-2xs">
+                      {userAdminInfo.tierLevel === "super_admin" ? (
+                        <Crown className="h-3.5 w-3.5 text-secondary" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5 text-secondary" />
+                      )}
+                      {userAdminInfo.tierBadgeLabel.toUpperCase()}
+                    </span>
+                    {userAdminInfo.scopeBadgeLabel && (
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          userAdminInfo.scopeCategory === "ruang_kerja"
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                            : "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+                        }`}
+                      >
+                        {userAdminInfo.scopeBadgeLabel}
+                      </span>
                     )}
-                    {userAdminInfo.tierBadgeLabel.toUpperCase()}
-                  </span>
+                  </div>
                 ) : wargaKitaSummary?.highestRole?.toLowerCase() === "pengunjung" || userCommunities.length === 0 ? (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs font-bold text-muted-foreground shadow-2xs">
                     <Users className="h-3.5 w-3.5 text-muted-foreground" />
@@ -669,6 +682,17 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   <span className="rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
                     {userAdminInfo.tierBadgeLabel}
                   </span>
+                  {userAdminInfo.scopeBadgeLabel && (
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        userAdminInfo.scopeCategory === "ruang_kerja"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                          : "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+                      }`}
+                    >
+                      {userAdminInfo.scopeBadgeLabel}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Seluruh alat kendali admin ({userAdminInfo.wilayahLabel || "Wilayah / Lembaga Binaan"}) kini terintegrasi di Portal Admin Terpadu agar halaman profil tetap ringan.

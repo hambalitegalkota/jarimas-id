@@ -221,8 +221,71 @@ export function KomunitasRekapGrafikView({
     }
   };
 
+  const scopeHeaderBadge = useMemo(() => {
+    switch (scopeType) {
+      case "kota":
+        return {
+          scope: "Rekap Wilayah",
+          level: "Dasbor Rekap Kota",
+          isRuangKerja: false,
+        };
+      case "kecamatan":
+        return {
+          scope: "Rekap Wilayah",
+          level: "Rekap Kecamatan",
+          isRuangKerja: false,
+        };
+      case "kelurahan":
+        return {
+          scope: "Rekap Wilayah",
+          level: "Rekap Kelurahan",
+          isRuangKerja: false,
+        };
+      case "rw":
+        return {
+          scope: "Rekap Wilayah",
+          level: "Rekap RW",
+          isRuangKerja: false,
+        };
+      case "rt":
+        return {
+          scope: "Ruang Kerja",
+          level: "Simpul RT",
+          isRuangKerja: true,
+        };
+      case "paud":
+      case "posyandu":
+      default:
+        return {
+          scope: "Ruang Kerja",
+          level: "Satuan Layanan",
+          isRuangKerja: true,
+        };
+    }
+  }, [scopeType]);
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-2.5 shadow-2xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide",
+              scopeHeaderBadge.isRuangKerja
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                : "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+            )}
+          >
+            <span>{scopeHeaderBadge.scope}</span>
+            <span className="opacity-50">•</span>
+            <span>{scopeHeaderBadge.level}</span>
+          </span>
+          <span className="text-xs sm:text-sm font-bold text-foreground truncate">
+            {komunitasNama}
+          </span>
+        </div>
+      </div>
+
       {/* 1. KEY SUMMARY METRIC CARDS */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Total Anak Usia Dini */}
@@ -832,9 +895,16 @@ export function KomunitasRekapGrafikView({
         <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3.5">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 text-2xs font-bold uppercase">
-                  Tabel Rekapitulasi Berjenjang
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={cn(
+                    "rounded-md border px-2 py-0.5 text-2xs font-bold uppercase",
+                    scopeHeaderBadge.isRuangKerja
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                      : "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+                  )}
+                >
+                  {scopeHeaderBadge.scope} • {scopeHeaderBadge.level}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground font-mono">
                   {subTierItems.length} Baris

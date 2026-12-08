@@ -656,8 +656,17 @@ export function RekapDataAtsClientView({
 
           <div className="space-y-2 relative z-10 max-w-2xl">
             <div className="flex items-center gap-2 flex-wrap">
+              <span className="rounded-lg bg-sky-500/20 border border-sky-400/40 px-2.5 py-0.5 text-xs font-black text-sky-200 tracking-wide uppercase">
+                Rekap Wilayah
+              </span>
               <span className="rounded-lg bg-secondary/20 border border-secondary/40 px-3 py-0.5 text-xs font-black text-amber-300 tracking-wide uppercase">
-                {customScopeTitle ? `BERJENJANG: ${customScopeTitle.toUpperCase()}` : "PENDATAAN ANAK TIDAK SEKOLAH (ATS)"}
+                {customScopeTitle
+                  ? `REKAP WILAYAH: ${customScopeTitle.toUpperCase()}`
+                  : selectedTingkat === "kota"
+                  ? "DASBOR REKAP KOTA • PENDATAAN ATS"
+                  : selectedTingkat === "kecamatan"
+                  ? "REKAP KECAMATAN • PENDATAAN ATS"
+                  : "REKAP KELURAHAN • PENDATAAN ATS"}
               </span>
               <span className="text-xs text-slate-300 font-medium">
                 Pembaruan: {initialData.lastUpdated}
@@ -727,7 +736,7 @@ export function RekapDataAtsClientView({
                 )}
               >
                 <span>🏢</span>
-                <span>Kota Tegal (Agregat)</span>
+                <span>Dasbor Rekap Kota</span>
               </button>
 
               <button
@@ -741,7 +750,7 @@ export function RekapDataAtsClientView({
                 )}
               >
                 <span>🏛️</span>
-                <span>Tingkat Kecamatan</span>
+                <span>Rekap Kecamatan</span>
               </button>
 
               <button
@@ -755,7 +764,7 @@ export function RekapDataAtsClientView({
                 )}
               >
                 <span>🏘️</span>
-                <span>Tingkat Kelurahan</span>
+                <span>Rekap Kelurahan</span>
               </button>
             </div>
 

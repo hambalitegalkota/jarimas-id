@@ -438,7 +438,10 @@ export function KomunitasRekapSection({
                         <ArrowRight className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                       </Link>
                       <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-sky-600 text-white">
-                        Tingkat Kota Tegal
+                        Rekap Kota
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                        Rekap Wilayah
                       </span>
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">
                         Induk Seluruh Warga
@@ -485,7 +488,7 @@ export function KomunitasRekapSection({
                     title={
                       currentKecamatan === "Kota Tegal"
                         ? "Hapus filter wilayah Kota Tegal"
-                        : "Tampilkan Komunitas Tingkat Kota Tegal"
+                        : "Tampilkan Komunitas Rekap Kota Tegal"
                     }
                   >
                     {currentKecamatan === "Kota Tegal" ? (
@@ -662,7 +665,7 @@ export function KomunitasRekapSection({
                   >
                     <span>
                       {currentKecamatan === "Kota Tegal"
-                        ? "Tingkat Kota Tegal"
+                        ? "Rekap Kota Tegal"
                         : `Kec. ${currentKecamatan}`}
                     </span>
                     <Link

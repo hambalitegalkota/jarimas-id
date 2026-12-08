@@ -188,9 +188,16 @@ export function KomunitasBerjenjangAnggotaTab({
       <section className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
-                KOMUNITAS BERJENJANG • {summary.level ? summary.level.toUpperCase() : "WILAYAH"}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="rounded-full bg-sky-50 border border-sky-200 dark:bg-sky-950/60 dark:border-sky-800 px-2.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-300 uppercase tracking-wider">
+                Rekap Wilayah •{" "}
+                {summary.level === "kota"
+                  ? "Dasbor Rekap Kota"
+                  : summary.level === "kecamatan"
+                  ? "Rekap Kecamatan"
+                  : summary.level === "kelurahan"
+                  ? "Rekap Kelurahan"
+                  : "Rekap Wilayah"}
               </span>
               <span className="text-2xs text-muted-foreground font-semibold">
                 {summary.kelurahan ? `${summary.kelurahan}, ${summary.kecamatan}` : summary.kecamatan || "Kota Tegal"}
